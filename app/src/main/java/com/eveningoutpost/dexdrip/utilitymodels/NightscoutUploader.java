@@ -189,8 +189,11 @@ public class NightscoutUploader {
     }
 
     public static void launchDownloadRest() {
-        if (Pref.getBooleanDefaultFalse("cloud_storage_api_enable")
-                && Pref.getBooleanDefaultFalse("cloud_storage_api_download_enable")) {
+        // Download does not require upload (cloud_storage_api_enable) to be on: with only
+        // the download switch enabled this is a read-only Nightscout treatments client,
+        // e.g. so a device can receive BG checks / notes entered in AAPS via Nightscout
+        // while something else (AAPS) remains the sole uploader.
+        if (Pref.getBooleanDefaultFalse("cloud_storage_api_download_enable")) {
             if (JoH.ratelimit("cloud_treatment_download", 60)) {
                 final NightscoutUploader uploader = new NightscoutUploader(xdrip.getAppContext());
                 uploader.downloadRest(500);
