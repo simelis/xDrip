@@ -160,13 +160,15 @@ public class DoNothingService extends Service {
                     // remains which the master's 24h blob could fill - the token check avoids
                     // consuming the gap rate limit while registration is still pending
                     if (stale || (GcmActivity.token != null && FollowerBackfill.gapRequestDue())) {
-                        GcmActivity.requestBGsync();
-                        FollowerDiag.onBackfillRequest(stale ? "stale " + JoH.niceTimeScalar(dataAge) : "interior gap / shallow history");
+                        if (GcmActivity.requestBGsync()) {
+                            FollowerDiag.onBackfillRequest(stale ? "stale " + JoH.niceTimeScalar(dataAge) : "interior gap / shallow history");
+                        }
                     }
                     if (stale) {
                         // verify the master<->follower channel for fault classification
-                        GcmActivity.followerLinkProbe();
-                        FollowerDiag.onLinkProbe();
+                        if (GcmActivity.followerLinkProbe()) {
+                            FollowerDiag.onLinkProbe();
+                        }
                     }
                 }
 
