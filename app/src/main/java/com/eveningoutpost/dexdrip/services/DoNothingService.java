@@ -24,6 +24,7 @@ import com.eveningoutpost.dexdrip.utilitymodels.FollowerFault;
 import com.eveningoutpost.dexdrip.utilitymodels.ForegroundServiceStarter;
 import com.eveningoutpost.dexdrip.utilitymodels.InstalledApps;
 import com.eveningoutpost.dexdrip.utilitymodels.NanoStatus;
+import com.eveningoutpost.dexdrip.utilitymodels.NightscoutUploader;
 import com.eveningoutpost.dexdrip.utilitymodels.Pref;
 import com.eveningoutpost.dexdrip.utilitymodels.StatusItem;
 import com.eveningoutpost.dexdrip.ui.helpers.Span;
@@ -149,6 +150,12 @@ public class DoNothingService extends Service {
                     final boolean stale = dataAge > Constants.MINUTE_IN_MS * 6; // keep in sync with FollowerFault.STALE_MS
                     FollowerDiag.onFollowerWake(stale);
                     if (stale) FollowerDiag.onStale(dataAge);
+
+                    // read-only Nightscout treatments download (BG checks / notes entered in
+                    // AAPS) also from the background, not only when the Home screen is opened
+                    // - no-op unless cloud_storage_api_download_enable is set, internally rate
+                    // limited and never uploads anything
+                    NightscoutUploader.launchDownloadRest();
                     // request a backfill when data is stale, or when a gap or shallow history
                     // remains which the master's 24h blob could fill - the token check avoids
                     // consuming the gap rate limit while registration is still pending
