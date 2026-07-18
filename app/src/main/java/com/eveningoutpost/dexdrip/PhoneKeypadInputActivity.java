@@ -548,7 +548,12 @@ public class PhoneKeypadInputActivity extends BaseActivity {
 
     @Override
     protected void onPause() {
-        PersistentStore.setString(LAST_TAB_STORE, currenttab);
+        // The time tab only sets a timestamp offset for the other entries, it is not an
+        // entry type worth resuming on. Never persist it - keep the previous tab so the
+        // dialog reopens on the last actual entry (e.g. blood glucose) instead of time.
+        if (!currenttab.equals("time")) {
+            PersistentStore.setString(LAST_TAB_STORE, currenttab);
+        }
         super.onPause();
     }
 }
