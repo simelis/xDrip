@@ -3,11 +3,13 @@
         <item name="android:windowBackground">@drawable/holo_background</item>
         <item name="android:actionBarStyle">@style/MyActionBar</item>
         <item name="android:textColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
     <style name="AppThemeReference" parent="Theme.AppCompat">
         <item name="android:background">#212121</item>
         <item name="android:actionBarStyle">@style/MyActionBar</item>
         <item name="android:textColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 
     <style name="StatisticsWhiteTheme" parent="Theme.AppCompat.Light">
@@ -20,10 +22,12 @@
     <item name="android:background">#212121</item>
 
     <item name="android:textColor">@android:color/white</item>
+    <item name="android:navigationBarColor">@android:color/black</item>
 </style>
     <style name="AppThemeToolBarLite" parent="Theme.AppCompat.NoActionBar">
         <item name="android:actionBarStyle">@style/MyActionBar</item>
         <item name="android:textColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 
     <style name="Toolbar">
@@ -34,10 +38,11 @@
     <style name="OldAppTheme" parent="android:Theme.Holo">
         <item name="android:actionBarStyle">@style/MyActionBar</item>
         <item name="android:textColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 
     <style name="OldAppThemeNoTitleBar" parent="android:Theme.Holo.NoActionBar">
-
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 
     <style name="PopUpKeypad" parent="Theme.AppCompat.Light.NoActionBar">
