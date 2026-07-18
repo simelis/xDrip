@@ -48,6 +48,12 @@ public class FollowerFault {
     }
 
     public static Verdict classify() {
+        final Verdict v = classifyInternal();
+        FollowerDiag.onFault(v.lane.name(), v.message);
+        return v;
+    }
+
+    private static Verdict classifyInternal() {
         if (!Home.get_follower()) return new Verdict(Lane.NONE, "");
         final long dataAge = BgReading.getTimeSinceLastReading();
         if (dataAge < STALE_MS) return new Verdict(Lane.NONE, "");
