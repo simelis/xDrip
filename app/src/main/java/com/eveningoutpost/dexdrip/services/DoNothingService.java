@@ -144,7 +144,7 @@ public class DoNothingService extends Service {
                 }
 
                 if (Home.get_follower()) {
-                    final boolean stale = BgReading.getTimeSinceLastReading() > Constants.MINUTE_IN_MS * 11;
+                    final boolean stale = BgReading.getTimeSinceLastReading() > Constants.MINUTE_IN_MS * 6; // keep in sync with FollowerFault.STALE_MS
                     // request a backfill when data is stale, or when a gap or shallow history
                     // remains which the master's 24h blob could fill - the token check avoids
                     // consuming the gap rate limit while registration is still pending
@@ -192,7 +192,10 @@ public class DoNothingService extends Service {
 
     private void setFailOverTimer() {
         if (Home.get_follower()) {
-            final long retry_in = Constants.MINUTE_IN_MS * 10;
+            // Re-check more often while data is stale so backfill/probe/fault-status react
+            // promptly even with the app backgrounded; back off to 10 min once data resumes.
+            final boolean stale = BgReading.getTimeSinceLastReading() > Constants.MINUTE_IN_MS * 6;
+            final long retry_in = stale ? Constants.MINUTE_IN_MS * 2 : Constants.MINUTE_IN_MS * 10;
             UserError.Log.d(TAG, "setFailoverTimer: Restarting in: " + (retry_in / Constants.MINUTE_IN_MS) + " minutes");
             nextWakeUpTime = JoH.tsl() + retry_in;
             //final PendingIntent wakeIntent = PendingIntent.getService(this, 0, new Intent(this, this.getClass()), 0);

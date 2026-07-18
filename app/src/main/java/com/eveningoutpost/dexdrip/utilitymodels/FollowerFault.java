@@ -24,7 +24,7 @@ import static com.eveningoutpost.dexdrip.utilitymodels.Constants.MINUTE_IN_MS;
  */
 public class FollowerFault {
 
-    private static final long STALE_MS = MINUTE_IN_MS * 11;        // more than 2 missed readings
+    private static final long STALE_MS = MINUTE_IN_MS * 6;         // one clearly-missed reading (readings are 5 min apart)
     private static final long FRESH_LINK_MS = MINUTE_IN_MS * 20;   // sync channel considered alive
     private static final long FRESH_STATUS_MS = MINUTE_IN_MS * 25; // remote status considered current
 
