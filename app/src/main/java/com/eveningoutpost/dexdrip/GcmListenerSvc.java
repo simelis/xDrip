@@ -466,6 +466,10 @@ public class GcmListenerSvc extends JamListenerSvc {
                             BgReading.bgReadingInsertFromJson(bgr);
                         }
                         GcmActivity.resetBgSyncBackoff(); // fresh data arrived
+                        com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag.onReadingReceived();
+                        if (bgs.length > 1) { // multi-reading packet == a backfill blob
+                            com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag.onBackfillReceived(bgs.length, payload.length());
+                        }
 
                         if (Pref.getBooleanDefaultFalse("follower_chime") && JoH.pratelimit("bgs-notify", 1200)) {
                             JoH.showNotification("New glucose data @" + JoH.hourMinuteString(), "Follower Chime: will alert whenever it has been more than 20 minutes since last", null, 60311, true, true, true);

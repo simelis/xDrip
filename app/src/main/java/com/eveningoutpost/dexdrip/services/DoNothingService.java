@@ -19,6 +19,7 @@ import com.eveningoutpost.dexdrip.models.UserError;
 import com.eveningoutpost.dexdrip.utilitymodels.CollectionServiceStarter;
 import com.eveningoutpost.dexdrip.utilitymodels.Constants;
 import com.eveningoutpost.dexdrip.utilitymodels.FollowerBackfill;
+import com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag;
 import com.eveningoutpost.dexdrip.utilitymodels.FollowerFault;
 import com.eveningoutpost.dexdrip.utilitymodels.ForegroundServiceStarter;
 import com.eveningoutpost.dexdrip.utilitymodels.InstalledApps;
@@ -144,16 +145,21 @@ public class DoNothingService extends Service {
                 }
 
                 if (Home.get_follower()) {
-                    final boolean stale = BgReading.getTimeSinceLastReading() > Constants.MINUTE_IN_MS * 6; // keep in sync with FollowerFault.STALE_MS
+                    final long dataAge = BgReading.getTimeSinceLastReading();
+                    final boolean stale = dataAge > Constants.MINUTE_IN_MS * 6; // keep in sync with FollowerFault.STALE_MS
+                    FollowerDiag.onFollowerWake(stale);
+                    if (stale) FollowerDiag.onStale(dataAge);
                     // request a backfill when data is stale, or when a gap or shallow history
                     // remains which the master's 24h blob could fill - the token check avoids
                     // consuming the gap rate limit while registration is still pending
                     if (stale || (GcmActivity.token != null && FollowerBackfill.gapRequestDue())) {
                         GcmActivity.requestBGsync();
+                        FollowerDiag.onBackfillRequest(stale ? "stale " + JoH.niceTimeScalar(dataAge) : "interior gap / shallow history");
                     }
                     if (stale) {
                         // verify the master<->follower channel for fault classification
                         GcmActivity.followerLinkProbe();
+                        FollowerDiag.onLinkProbe();
                     }
                 }
 
