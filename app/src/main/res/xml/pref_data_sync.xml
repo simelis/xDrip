@@ -53,7 +53,6 @@
                     android:title="@string/send_display_glucose" />
                 <EditTextPreference
                     android:defaultValue="@string/pref_default_api_url"
-                    android:dependency="cloud_storage_api_enable"
                     android:dialogMessage="@string/pref_message_api_url"
                     android:dialogTitle="@string/pref_dialog_api_url"
                     android:inputType="textUri"
