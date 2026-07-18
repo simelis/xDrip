@@ -398,12 +398,15 @@ public class GcmActivity extends FauxActivity {
     // Follower-side: actively verify the master<->follower channel while data is stale.
     // A stock master answers rlcl with its ping (rate limited on its side); any inbound
     // message refreshes GcmListenerSvc.lastMessageReceived which the fault classifier uses.
-    public static void followerLinkProbe() {
-        if (JoH.tsl() - last_probe_request > (60 * 1000 * 10)) {
+    // Returns true when a probe was actually sent.
+    public static boolean followerLinkProbe() {
+        if (token != null && JoH.tsl() - last_probe_request > (60 * 1000 * 10)) {
             last_probe_request = JoH.tsl();
             Log.d(TAG, "Sending follower link probe");
             GcmActivity.sendMessage("rlcl", new RollCall().populate().toS());
+            return true;
         }
+        return false;
     }
 
     static void sendLocation(final String location) {
@@ -553,16 +556,20 @@ public class GcmActivity extends FauxActivity {
         bg_sync_backoff = 0;
     }
 
-    public static void requestBGsync() {
+    // returns true when a backfill request was actually sent
+    public static boolean requestBGsync() {
         if (token != null) {
             if ((JoH.tsl() - last_sync_request) > (60 * 1000 * (5 + bg_sync_backoff))) {
                 last_sync_request = JoH.tsl();
                 // report from before any interior gap so the master's 24h blob can fill it
                 final long reportTs = FollowerBackfill.effectiveRequestTimestamp();
+                boolean sent = false;
                 if (JoH.pratelimit("gcm-bfr", 299)) {
                     GcmActivity.sendMessage("bfr", reportTs > 0 ? "" + reportTs : "");
+                    sent = true;
                 }
                 bg_sync_backoff++;
+                return sent;
             } else {
                 Log.d(TAG, "Already requested BGsync recently, backoff: " + bg_sync_backoff);
                 if (JoH.ratelimit("check-queue", 20)) {
@@ -572,6 +579,7 @@ public class GcmActivity extends FauxActivity {
         } else {
             Log.d(TAG, "No token for BGSync");
         }
+        return false;
     }
 
     static synchronized void syncBGTable2() {
@@ -624,6 +632,7 @@ public class GcmActivity extends FauxActivity {
         for (String bgr : bundlea) {
             BgReading.bgReadingInsertFromJson(bgr, false);
         }
+        com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag.onBackfillReceived(bundlea.length, bundle.length());
         GcmActivity.requestSensorBatteryUpdate();
         Home.staticRefreshBGCharts();
     }
