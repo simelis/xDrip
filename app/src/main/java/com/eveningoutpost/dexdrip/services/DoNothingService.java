@@ -157,16 +157,15 @@ public class DoNothingService extends Service {
                     // limited and never uploads anything
                     NightscoutUploader.launchDownloadRest();
                     // Request a backfill only for holes the master's acked resend queue has
-                    // provably failed to close: an interior gap older than the grace period
-                    // (queue items are resent for up to 5h, but are lost on master restart,
-                    // dequeued by the first acking follower, or expired on longer outages),
+                    // provably failed to close: an interior gap whose boundaries stay frozen
+                    // while live data flows (an active replay would be visibly filling it),
                     // or an empty/shallow local history which the queue can never cover.
-                    // While merely stale, the queue replay on reconnection handles catch-up
-                    // by itself. The token check avoids consuming the gap rate limit while
-                    // registration is still pending.
-                    if (GcmActivity.token != null && FollowerBackfill.gapRequestDue()) {
+                    // Evaluated only when not stale - live readings arriving is the evidence
+                    // that the link works and any replay would have happened. The token check
+                    // avoids consuming the gap rate limit while registration is pending.
+                    if (!stale && GcmActivity.token != null && FollowerBackfill.gapRequestDue()) {
                         if (GcmActivity.requestBGsync()) {
-                            FollowerDiag.onBackfillRequest("interior gap / shallow history");
+                            FollowerDiag.onBackfillRequest("stable interior gap / shallow history");
                         }
                     }
                     if (stale) {
