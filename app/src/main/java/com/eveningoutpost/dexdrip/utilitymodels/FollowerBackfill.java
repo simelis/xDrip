@@ -24,8 +24,12 @@ public class FollowerBackfill {
     private static final long GAP_MS = MINUTE_IN_MS * 11;       // more than 2 missed readings
     private static final long WINDOW_MS = HOUR_IN_MS * 24;      // matches master blob coverage
     private static final long LEADING_WINDOW_MS = HOUR_IN_MS * 20; // history shallower than this may exist on master
-    private static final long GRACE_MS = MINUTE_IN_MS * 15;     // let the master's own push backfill heal fresh gaps first
+    private static final long STABLE_MS = MINUTE_IN_MS * 3;     // an active queue replay moves gap boundaries well within this
     private static final int MAX_READINGS = 300;                // matches master blob limit
+
+    // gap observed on the previous evaluation, for the is-it-shrinking check
+    private static volatile String lastGapSignature = null;
+    private static volatile long lastGapSignatureAt = 0;
 
     // Timestamp to report in a bfr request: the reading just before the oldest interior
     // gap within the window if one exists, else just before our oldest reading when local
@@ -54,6 +58,13 @@ public class FollowerBackfill {
 
     // Is there a gap in local data that a backfill request could fill: an interior gap,
     // a shallow history (fresh install without database restore), or no data at all?
+    //
+    // Interior gaps are only requested once they are observed UNCHANGED for STABLE_MS
+    // while live data keeps arriving: an active replay from the master's resend queue
+    // moves the gap boundaries within seconds, so a static gap is direct evidence that
+    // no native recovery is coming (queue expired, master restarted, or the item was
+    // dequeued by another follower's ack). This avoids both racing the native replay
+    // and waiting a fixed grace time for data that was never going to arrive.
     // Rate limited so unfillable gaps (sensor stopped, warmup) don't cause request spam.
     public static boolean gapRequestDue() {
         final List<BgReading> readings = BgReading.latestForGraph(MAX_READINGS, JoH.tsl() - WINDOW_MS);
@@ -61,18 +72,24 @@ public class FollowerBackfill {
         if (readings == null || readings.isEmpty()) {
             reason = "no local data";
         } else {
+            String gapSignature = null;
             for (int i = 0; i < readings.size() - 1; i++) {
-                if (readings.get(i).timestamp - readings.get(i + 1).timestamp > GAP_MS) {
-                    // when a master recovers from a collection outage it backfills followers
-                    // by pushing the recovered readings itself - grace time avoids requesting
-                    // a redundant blob while that native healing may still be in progress
-                    if (JoH.msSince(readings.get(i).timestamp) > GRACE_MS) {
-                        reason = "interior gap before " + JoH.dateTimeText(readings.get(i).timestamp);
-                    }
-                    break; // most recent gap decides; if it is fresh, wait for push healing
+                final long newer = readings.get(i).timestamp;
+                final long older = readings.get(i + 1).timestamp;
+                if (newer - older > GAP_MS) {
+                    gapSignature = older + ":" + newer; // oldest gap wins, matching effectiveRequestTimestamp
                 }
             }
-            if (reason == null) {
+            if (gapSignature != null) {
+                if (!gapSignature.equals(lastGapSignature)) {
+                    // new or still-shrinking gap - start / restart observing it
+                    lastGapSignature = gapSignature;
+                    lastGapSignatureAt = JoH.tsl();
+                } else if (JoH.msSince(lastGapSignatureAt) > STABLE_MS) {
+                    reason = "interior gap unchanged for " + JoH.niceTimeScalar(JoH.msSince(lastGapSignatureAt));
+                }
+            } else {
+                lastGapSignature = null;
                 final long oldest = readings.get(readings.size() - 1).timestamp;
                 if (JoH.msSince(oldest) < LEADING_WINDOW_MS) {
                     reason = "local history only reaches back to " + JoH.dateTimeText(oldest);
