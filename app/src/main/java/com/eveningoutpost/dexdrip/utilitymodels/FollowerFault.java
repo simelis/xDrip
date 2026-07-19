@@ -76,7 +76,7 @@ public class FollowerFault {
         final long lastRx = GcmListenerSvc.lastMessageReceived;
         final long linkAge = lastRx > 0 ? msSince(lastRx) : -1;
         if (linkAge > -1 && linkAge < FRESH_LINK_MS) {
-            return new Verdict(Lane.DATA_GAP, "Master reachable but no glucose data - backfill requested");
+            return new Verdict(Lane.DATA_GAP, "Master reachable but no glucose data");
         }
 
         return new Verdict(Lane.MASTER_FOLLOWER_LINK, "Nothing from master for "
