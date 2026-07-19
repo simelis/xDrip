@@ -156,12 +156,17 @@ public class DoNothingService extends Service {
                     // - no-op unless cloud_storage_api_download_enable is set, internally rate
                     // limited and never uploads anything
                     NightscoutUploader.launchDownloadRest();
-                    // request a backfill when data is stale, or when a gap or shallow history
-                    // remains which the master's 24h blob could fill - the token check avoids
-                    // consuming the gap rate limit while registration is still pending
-                    if (stale || (GcmActivity.token != null && FollowerBackfill.gapRequestDue())) {
+                    // Request a backfill only for holes the master's acked resend queue has
+                    // provably failed to close: an interior gap older than the grace period
+                    // (queue items are resent for up to 5h, but are lost on master restart,
+                    // dequeued by the first acking follower, or expired on longer outages),
+                    // or an empty/shallow local history which the queue can never cover.
+                    // While merely stale, the queue replay on reconnection handles catch-up
+                    // by itself. The token check avoids consuming the gap rate limit while
+                    // registration is still pending.
+                    if (GcmActivity.token != null && FollowerBackfill.gapRequestDue()) {
                         if (GcmActivity.requestBGsync()) {
-                            FollowerDiag.onBackfillRequest(stale ? "stale " + JoH.niceTimeScalar(dataAge) : "interior gap / shallow history");
+                            FollowerDiag.onBackfillRequest("interior gap / shallow history");
                         }
                     }
                     if (stale) {
