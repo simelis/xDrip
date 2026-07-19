@@ -51,7 +51,7 @@ public class FollowerDiag {
             gapStaleWakes = 0;
             gapBytes = 0;
             mark("gap-open", "no data for " + JoH.niceTimeScalar(dataAgeMs)
-                    + " (without fixes: no proactive recovery until the app is opened)");
+                    + " (master queue replay may recover this on reconnect; gap request only fires if a hole survives grace)");
         }
     }
 
