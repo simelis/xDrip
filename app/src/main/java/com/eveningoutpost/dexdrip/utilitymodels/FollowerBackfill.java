@@ -21,7 +21,7 @@ import static com.eveningoutpost.dexdrip.utilitymodels.Constants.MINUTE_IN_MS;
 public class FollowerBackfill {
 
     private static final String TAG = "FollowerBackfill";
-    private static final long GAP_MS = MINUTE_IN_MS * 11;       // more than 2 missed readings
+    // gap size threshold is derived from the observed reading cadence, see FollowerCadence
     private static final long WINDOW_MS = HOUR_IN_MS * 24;      // matches master blob coverage
     private static final long LEADING_WINDOW_MS = HOUR_IN_MS * 20; // history shallower than this may exist on master
     private static final long STABLE_MS = MINUTE_IN_MS * 3;     // an active queue replay moves gap boundaries well within this
@@ -50,7 +50,7 @@ public class FollowerBackfill {
         for (int i = 0; i < readings.size() - 1; i++) {
             final long newer = readings.get(i).timestamp;
             final long older = readings.get(i + 1).timestamp;
-            if (newer - older > GAP_MS) {
+            if (newer - older > FollowerCadence.gapMs()) {
                 result = older; // report from before the gap - oldest gap wins
             }
         }
@@ -83,7 +83,7 @@ public class FollowerBackfill {
             for (int i = 0; i < readings.size() - 1; i++) {
                 final long newer = readings.get(i).timestamp;
                 final long older = readings.get(i + 1).timestamp;
-                if (newer - older > GAP_MS) {
+                if (newer - older > FollowerCadence.gapMs()) {
                     gapSignature = older + ":" + newer; // oldest gap wins, matching effectiveRequestTimestamp
                 }
             }
