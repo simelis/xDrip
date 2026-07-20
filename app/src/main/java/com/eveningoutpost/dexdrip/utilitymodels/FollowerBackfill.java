@@ -31,6 +31,13 @@ public class FollowerBackfill {
     private static volatile String lastGapSignature = null;
     private static volatile long lastGapSignatureAt = 0;
 
+    // give up on a gap the master demonstrably cannot fill (e.g. sensor errors mean the
+    // master has the identical hole): after this many requests with the gap unchanged,
+    // stay silent until the gap signature changes
+    private static final int MAX_ATTEMPTS_PER_GAP = 2;
+    private static volatile String lastRequestedSignature = null;
+    private static volatile int requestAttempts = 0;
+
     // Timestamp to report in a bfr request: the reading just before the oldest interior
     // gap within the window if one exists, else just before our oldest reading when local
     // history is shallow (fresh install without restore), else the newest reading.
@@ -86,7 +93,15 @@ public class FollowerBackfill {
                     lastGapSignature = gapSignature;
                     lastGapSignatureAt = JoH.tsl();
                 } else if (JoH.msSince(lastGapSignatureAt) > STABLE_MS) {
-                    reason = "interior gap unchanged for " + JoH.niceTimeScalar(JoH.msSince(lastGapSignatureAt));
+                    if (gapSignature.equals(lastRequestedSignature) && requestAttempts >= MAX_ATTEMPTS_PER_GAP) {
+                        if (requestAttempts == MAX_ATTEMPTS_PER_GAP) {
+                            requestAttempts++; // log the give-up exactly once
+                            UserError.Log.uel(TAG, "Giving up on gap (" + gapSignature + ") after "
+                                    + MAX_ATTEMPTS_PER_GAP + " unanswered backfills - master appears to have the same hole");
+                        }
+                    } else {
+                        reason = "interior gap unchanged for " + JoH.niceTimeScalar(JoH.msSince(lastGapSignatureAt));
+                    }
                 }
             } else {
                 lastGapSignature = null;
@@ -97,6 +112,14 @@ public class FollowerBackfill {
             }
         }
         if (reason != null && JoH.pratelimit("follower-gap-backfill", 5400)) {
+            if (lastGapSignature != null && reason.startsWith("interior gap")) {
+                if (lastGapSignature.equals(lastRequestedSignature)) {
+                    requestAttempts++;
+                } else {
+                    lastRequestedSignature = lastGapSignature;
+                    requestAttempts = 1;
+                }
+            }
             UserError.Log.uel(TAG, "Backfill due: " + reason);
             return true;
         }
