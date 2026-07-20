@@ -558,11 +558,11 @@ public class GcmActivity extends FauxActivity {
         if (token != null) {
             if ((JoH.tsl() - last_sync_request) > (60 * 1000 * (5 + bg_sync_backoff))) {
                 last_sync_request = JoH.tsl();
-                // report from before any interior gap so the master's 24h blob can fill it
-                final long reportTs = FollowerBackfill.effectiveRequestTimestamp();
+                // reports from before any interior gap so the master's 24h blob can fill it
+                final String reportPayload = FollowerBackfill.requestPayload();
                 boolean sent = false;
                 if (JoH.pratelimit("gcm-bfr", 299)) {
-                    GcmActivity.sendMessage("bfr", reportTs > 0 ? "" + reportTs : "");
+                    GcmActivity.sendMessage("bfr", reportPayload);
                     sent = true;
                 }
                 bg_sync_backoff++;
@@ -622,6 +622,12 @@ public class GcmActivity extends FauxActivity {
     public static void backfillLink(String id, String key) {
         Log.d(TAG, "sending bfb message: " + id);
         sendMessage("bfb", id + "^" + key);
+    }
+
+    // master side: tell followers we hold nothing inside the gap range they requested
+    public static void sendBackfillEmpty(final String range) {
+        Log.d(TAG, "sending bfe message: " + range);
+        sendMessage("bfe", range);
     }
 
     static void processBFPbundle(String bundle) {
@@ -835,6 +841,7 @@ public class GcmActivity extends FauxActivity {
             case "rlcl":
             case "sbr":
             case "bfr":
+            case "bfe":
             case "nscu":
             case "nscusensor-expiry":
             case "nscus-expiry":
