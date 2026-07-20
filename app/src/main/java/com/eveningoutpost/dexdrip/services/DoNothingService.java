@@ -19,6 +19,7 @@ import com.eveningoutpost.dexdrip.models.UserError;
 import com.eveningoutpost.dexdrip.utilitymodels.CollectionServiceStarter;
 import com.eveningoutpost.dexdrip.utilitymodels.Constants;
 import com.eveningoutpost.dexdrip.utilitymodels.FollowerBackfill;
+import com.eveningoutpost.dexdrip.utilitymodels.FollowerCadence;
 import com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag;
 import com.eveningoutpost.dexdrip.utilitymodels.FollowerFault;
 import com.eveningoutpost.dexdrip.utilitymodels.ForegroundServiceStarter;
@@ -147,7 +148,7 @@ public class DoNothingService extends Service {
 
                 if (Home.get_follower()) {
                     final long dataAge = BgReading.getTimeSinceLastReading();
-                    final boolean stale = dataAge > Constants.MINUTE_IN_MS * 6; // keep in sync with FollowerFault.STALE_MS
+                    final boolean stale = dataAge > FollowerCadence.staleMs();
                     FollowerDiag.onFollowerWake(stale);
                     if (stale) FollowerDiag.onStale(dataAge);
 
@@ -213,7 +214,7 @@ public class DoNothingService extends Service {
         if (Home.get_follower()) {
             // Re-check more often while data is stale so backfill/probe/fault-status react
             // promptly even with the app backgrounded; back off to 10 min once data resumes.
-            final boolean stale = BgReading.getTimeSinceLastReading() > Constants.MINUTE_IN_MS * 6;
+            final boolean stale = BgReading.getTimeSinceLastReading() > FollowerCadence.staleMs();
             final long retry_in = stale ? Constants.MINUTE_IN_MS * 2 : Constants.MINUTE_IN_MS * 10;
             UserError.Log.d(TAG, "setFailoverTimer: Restarting in: " + (retry_in / Constants.MINUTE_IN_MS) + " minutes");
             nextWakeUpTime = JoH.tsl() + retry_in;
