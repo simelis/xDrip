@@ -20,8 +20,8 @@ import static com.eveningoutpost.dexdrip.utilitymodels.Constants.MINUTE_IN_MS;
  * a sensor fault, sensor to master connectivity, master to follower connectivity,
  * or this device being offline.
  *
- * Uses only signals a stock master already emits (nscu collector status and general
- * sync traffic) so it requires no changes on the master device.
+ * Uses the signals every master already emits (nscu collector status and general
+ * sync traffic), so classification is independent of the master's app version.
  */
 public class FollowerFault {
 

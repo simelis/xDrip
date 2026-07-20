@@ -396,7 +396,7 @@ public class GcmActivity extends FauxActivity {
     private static volatile long last_probe_request = 0;
 
     // Follower-side: actively verify the master<->follower channel while data is stale.
-    // A stock master answers rlcl with its ping (rate limited on its side); any inbound
+    // The master answers rlcl with its ping (rate limited on its side); any inbound
     // message refreshes GcmListenerSvc.lastMessageReceived which the fault classifier uses.
     // Returns true when a probe was actually sent.
     public static boolean followerLinkProbe() {
