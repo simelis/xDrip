@@ -323,8 +323,18 @@ public class DoNothingService extends Service {
             final SpannableString remoteStatus = verdict.lane == FollowerFault.Lane.NONE ? NanoStatus.getRemote() :
                     Span.colorSpan(verdict.message, verdict.lane == FollowerFault.Lane.SENSOR_FAULT ? CRITICAL.color() : BAD.color());
             if (last_bg != null) {
-                if (msSince(last_bg.timestamp) > Constants.MINUTE_IN_MS * 15) {
-                    final SpannableString lastBgStatus = Span.colorSpan("Last from master: " + JoH.niceTimeSince(last_bg.timestamp) + " ago", NOTICE.color());
+                // show how long data has been missing once it is clearly overdue
+                final SpannableString lastBgStatus =
+                        msSince(last_bg.timestamp) > Constants.MINUTE_IN_MS * 15
+                                ? Span.colorSpan("Last from master: " + JoH.niceTimeSince(last_bg.timestamp) + " ago", NOTICE.color())
+                                : null;
+                // A fault verdict is shown as soon as it exists - the classifier reacts
+                // sooner than the overdue threshold above, so gating it on that would
+                // hide the reason for a gap during the first minutes of one. The master's
+                // own collector status is blank while collection is healthy, so showing it
+                // whenever it is non-empty surfaces warnings such as sensor errors while
+                // readings are still arriving, without adding noise in normal operation.
+                if (verdict.lane != FollowerFault.Lane.NONE || lastBgStatus != null || remoteStatus.length() > 0) {
                     return Span.join(true, remoteStatus, pingStatus, lastBgStatus);
                 }
             } else {
