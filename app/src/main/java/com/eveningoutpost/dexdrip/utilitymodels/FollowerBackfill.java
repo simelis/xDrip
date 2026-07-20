@@ -12,11 +12,12 @@ import static com.eveningoutpost.dexdrip.utilitymodels.Constants.MINUTE_IN_MS;
 /**
  * Helps a follower fill interior gaps in received readings.
  *
- * The master's backfill response (bfr -> syncBGTable2) always contains up to 300
- * readings covering the last 24 hours, but is only sent when the master's newest
- * reading is newer than the timestamp the follower reports. Reporting the timestamp
- * of the reading just before an interior gap opens that gate and the standard blob
- * fills the hole - requiring no change on the master.
+ * The timestamp in a bfr request tells the master how far the follower's data reaches;
+ * the master answers with its standard backfill blob (up to 300 readings covering the
+ * last 24 hours) whenever it holds anything newer. With an interior gap the truthful
+ * report is the last reading before that gap - local data is only contiguous up to
+ * there - and the blob then covers the hole. Only the existing request semantics are
+ * used, so this works with masters of any app version.
  */
 public class FollowerBackfill {
 
