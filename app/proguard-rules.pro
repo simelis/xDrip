@@ -125,6 +125,7 @@
    public static boolean isRunning();
    public static boolean isCollecting();
    public static ** nanoStatus();
+   public static ** collectorState();
 }
 
 -keep @com.google.gson.annotations.Expose public class *
