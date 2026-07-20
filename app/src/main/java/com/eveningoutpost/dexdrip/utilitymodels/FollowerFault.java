@@ -63,14 +63,26 @@ public class FollowerFault {
             return new Verdict(Lane.FOLLOWER_OFFLINE, xdrip.gs(R.string.follower_fault_device_offline));
         }
 
+        final long lastRx = GcmListenerSvc.lastMessageReceived;
+        final long linkAge = lastRx > 0 ? msSince(lastRx) : -1;
+        final boolean linkAlive = linkAge > -1 && linkAge < FRESH_LINK_MS;
+
         final long statusAge = NanoStatus.getRemoteAgeMs("");
         final String remote = NanoStatus.getRemote("").toString();
-        if (statusAge > -1 && statusAge < FRESH_STATUS_MS && remote.length() > 0) {
+        // The master resends its status only when the text CHANGES, so an unchanged
+        // status is still current no matter how long ago it arrived - provided the sync
+        // channel is alive, since a working channel is what vouches that a change would
+        // have reached us. A sensor error lasting an hour must keep classifying as a
+        // sensor fault rather than degrade to the generic lane after a fixed window;
+        // the age shown with the verdict then reads as "reported this long ago and
+        // unchanged since". Only once the channel goes quiet does the fixed window
+        // apply, because then nothing vouches for the stored status any more.
+        if (statusAge > -1 && (statusAge < FRESH_STATUS_MS || linkAlive) && remote.length() > 0) {
             // A master which sends the machine-readable collector state token has already
             // classified itself - no string matching needed. The display text still comes
             // from the human-readable status. Masters without the token (older app
             // versions, collectors not exposing one) fall back to matching the text.
-            final String state = freshCollectorState();
+            final String state = freshCollectorState(linkAlive);
             if (NanoStatus.STATE_SENSOR_PROBLEM.equals(state)) {
                 // no "master reports" prefix: the same string is also shown verbatim when
                 // readings are still arriving, and on a follower a sensor state can only
@@ -95,9 +107,7 @@ public class FollowerFault {
             }
         }
 
-        final long lastRx = GcmListenerSvc.lastMessageReceived;
-        final long linkAge = lastRx > 0 ? msSince(lastRx) : -1;
-        if (linkAge > -1 && linkAge < FRESH_LINK_MS) {
+        if (linkAlive) {
             return new Verdict(Lane.DATA_GAP, xdrip.gs(R.string.follower_fault_no_glucose_data));
         }
 
@@ -105,10 +115,12 @@ public class FollowerFault {
                 linkAge > -1 ? JoH.niceTimeScalar(linkAge) : xdrip.gs(R.string.follower_fault_a_long_time)));
     }
 
-    // Fresh machine-readable collector state from a master which sends one, null otherwise
-    private static String freshCollectorState() {
+    // Current machine-readable collector state from a master which sends one, null
+    // otherwise. Change gated like the display string, so the same trust rule applies:
+    // current while the sync channel is alive, for the fixed window once it is not.
+    private static String freshCollectorState(final boolean linkAlive) {
         final long age = NanoStatus.getRemoteAgeMs(NanoStatus.COLLECTOR_STATE_PREFIX);
-        if (age < 0 || age > FRESH_STATUS_MS) return null;
+        if (age < 0 || (age > FRESH_STATUS_MS && !linkAlive)) return null;
         final String state = NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString();
         return state.length() > 0 ? state : null;
     }
