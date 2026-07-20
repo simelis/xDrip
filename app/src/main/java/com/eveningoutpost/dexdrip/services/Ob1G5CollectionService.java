@@ -114,6 +114,7 @@ import com.eveningoutpost.dexdrip.utilitymodels.BroadcastGlucose;
 import com.eveningoutpost.dexdrip.utilitymodels.CollectionServiceStarter;
 import com.eveningoutpost.dexdrip.utilitymodels.Constants;
 import com.eveningoutpost.dexdrip.utilitymodels.Inevitable;
+import com.eveningoutpost.dexdrip.utilitymodels.NanoStatus;
 import com.eveningoutpost.dexdrip.utilitymodels.PersistentStore;
 import com.eveningoutpost.dexdrip.utilitymodels.Pref;
 import com.eveningoutpost.dexdrip.utilitymodels.RxBleProvider;
@@ -2217,6 +2218,28 @@ public class Ob1G5CollectionService extends G5BaseService {
                 return null;
             }
         }
+    }
+
+    // Machine-readable counterpart to nanoStatus() above, synced to followers so their
+    // fault classification does not depend on the wording or language of the display
+    // string. Mirrors the same branches: any sensor state other than Ok is a sensor-side
+    // problem (including the transitional pending start/stop/calibration phases), and an
+    // unresolved transmitter search means we cannot reach the sensor.
+    public static SpannableString collectorState() {
+        if (android_wear || !usingNativeMode()) return null;
+        // an app restart wipes the static - recover the last persisted state when it is
+        // recent enough rather than misreporting an ongoing error episode as fine
+        loadCalibrationStateAsRequired();
+        if (lastSensorState == null || lastSensorState == CalibrationState.Unknown) {
+            return null; // unknown is not ok - claim nothing and let followers fall back
+        }
+        if (lastSensorState != CalibrationState.Ok) {
+            return new SpannableString(NanoStatus.STATE_SENSOR_PROBLEM);
+        }
+        if ((transmitterMAC == null || transmitterMAC.isEmpty()) && transmitterID != null) {
+            return new SpannableString(NanoStatus.STATE_SENSOR_LINK);
+        }
+        return new SpannableString(NanoStatus.STATE_OK);
     }
 
     private static final String PREF_PURDAH = "ob1g5-purdah-time";
