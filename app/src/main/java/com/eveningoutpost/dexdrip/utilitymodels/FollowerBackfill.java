@@ -39,29 +39,48 @@ public class FollowerBackfill {
     private static volatile String lastRequestedSignature = null;
     private static volatile int requestAttempts = 0;
 
-    // Timestamp to report in a bfr request: the reading just before the oldest interior
-    // gap within the window if one exists, else just before our oldest reading when local
-    // history is shallow (fresh install without restore), else the newest reading.
-    // 0 (send everything) when there is no local data at all.
-    public static long effectiveRequestTimestamp() {
+    // Payload for a bfr request. Normally the newest local reading - the master answers
+    // with its standard blob whenever it holds anything newer. With an interior gap the
+    // truthful report is the last reading before that gap (local data is only contiguous
+    // up to there), extended to "older^newer" so a master which understands ranges can
+    // check whether it holds anything inside the gap and reply that it cannot fill it,
+    // instead of sending a blob that cannot help. Masters which do not understand the
+    // extension parse the payload as 0 and respond with the standard blob exactly as
+    // they do for an empty payload. A shallow local history (fresh install without
+    // restore) reports from just before its oldest reading; empty when there is no
+    // local data at all (send everything).
+    public static String requestPayload() {
         final List<BgReading> readings = BgReading.latestForGraph(MAX_READINGS, JoH.tsl() - WINDOW_MS);
-        if (readings == null || readings.isEmpty()) return 0;
-        final long newest = readings.get(0).timestamp; // list is newest first
-        long result = newest;
+        if (readings == null || readings.isEmpty()) return "";
+        long gapOlder = 0;
+        long gapNewer = 0;
         for (int i = 0; i < readings.size() - 1; i++) {
-            final long newer = readings.get(i).timestamp;
+            final long newer = readings.get(i).timestamp; // list is newest first
             final long older = readings.get(i + 1).timestamp;
             if (newer - older > FollowerCadence.gapMs()) {
-                result = older; // report from before the gap - oldest gap wins
+                gapOlder = older; // oldest gap wins, matching gapRequestDue
+                gapNewer = newer;
             }
         }
-        if (result == newest) {
-            final long oldest = readings.get(readings.size() - 1).timestamp;
-            if (JoH.msSince(oldest) < LEADING_WINDOW_MS) {
-                result = oldest - 1; // we may be missing history from before our oldest reading
-            }
+        if (gapOlder > 0) return gapOlder + "^" + gapNewer;
+        final long oldest = readings.get(readings.size() - 1).timestamp;
+        if (JoH.msSince(oldest) < LEADING_WINDOW_MS) {
+            return Long.toString(oldest - 1); // we may be missing history from before our oldest reading
         }
-        return result;
+        return Long.toString(readings.get(0).timestamp);
+    }
+
+    // Master replied that it holds nothing inside the reported gap ("bfe"). Skip straight
+    // to the give-up state for that gap instead of spending further requests inferring
+    // the same thing from silence. Payload echoes the requested range as "older^newer".
+    public static void markGapUnfillable(final String range) {
+        if (range == null) return;
+        final String signature = range.replace('^', ':');
+        if (signature.equals(lastGapSignature)) {
+            lastRequestedSignature = signature;
+            requestAttempts = MAX_ATTEMPTS_PER_GAP + 1; // beyond the cap - the master already told us why
+            UserError.Log.uel(TAG, "Master reports it cannot fill gap (" + signature + ") - not asking again unless the gap changes");
+        }
     }
 
     // Is there a gap in local data that a backfill request could fill: an interior gap,
