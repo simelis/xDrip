@@ -251,7 +251,7 @@ public class CollectionServiceStarter {
             if (prefs.getBoolean("wear_sync", false)) {//KS
                 boolean enable_wearG5 = prefs.getBoolean("enable_wearG5", false);
                 boolean force_wearG5 = prefs.getBoolean("force_wearG5", false);
-                startServiceCompat(WatchUpdaterService.class);
+                startPlainServiceCompat(WatchUpdaterService.class);
                 if (!enable_wearG5 || (enable_wearG5 && !force_wearG5)) { //don't start if Wear G5 Collector Service is active
                     startBtWixelService();
                 }
@@ -276,7 +276,7 @@ public class CollectionServiceStarter {
             if (prefs.getBoolean("wear_sync", false)) {//KS
                 boolean enable_wearG5 = prefs.getBoolean("enable_wearG5", false);
                 boolean force_wearG5 = prefs.getBoolean("force_wearG5", false);
-                startServiceCompat(new Intent(context, WatchUpdaterService.class));
+                startPlainServiceCompat(new Intent(context, WatchUpdaterService.class));
                 if (!enable_wearG5 || (enable_wearG5 && !force_wearG5)) { //don't start if Wear G5 Collector Service is active
                     startBtShareService();
                 }
@@ -293,7 +293,7 @@ public class CollectionServiceStarter {
             if (prefs.getBoolean("wear_sync", false)) {//KS
                 boolean enable_wearG5 = prefs.getBoolean("enable_wearG5", false);
                 boolean force_wearG5 = prefs.getBoolean("force_wearG5", false);
-                startServiceCompat(new Intent(context, WatchUpdaterService.class));
+                startPlainServiceCompat(new Intent(context, WatchUpdaterService.class));
                 if (!enable_wearG5 || (enable_wearG5 && !force_wearG5)) { //don't start if Wear G5 Collector Service is active
                     startBtG5Service();
                 } else {
@@ -318,7 +318,7 @@ public class CollectionServiceStarter {
             if (prefs.getBoolean("wear_sync", false)) {//KS
                 boolean enable_wearG5 = prefs.getBoolean("enable_wearG5", false);
                 boolean force_wearG5 = prefs.getBoolean("force_wearG5", false);
-                startServiceCompat(new Intent(context, WatchUpdaterService.class));
+                startPlainServiceCompat(new Intent(context, WatchUpdaterService.class));
                 if (!enable_wearG5 || (enable_wearG5 && !force_wearG5)) { //don't start if Wear G5 Collector Service is active
                     startBtWixelService();
                 }
@@ -511,6 +511,30 @@ public class CollectionServiceStarter {
         } catch (Exception e) {
             // If foreground fails (e.g. app is already in foreground), fall back to standard start
             mContext.startService(intent);
+        }
+    }
+
+    private void startPlainServiceCompat(final Class service) {
+        startPlainServiceCompat(new Intent(xdrip.getAppContext(), service));
+    }
+
+    // Starts a service which does not run itself in the foreground.
+    //
+    // startForegroundService() is a promise that the service will call startForeground()
+    // shortly afterwards; when it does not, Android kills the whole app process with
+    // ForegroundServiceDidNotStartInTimeException a few seconds later. That promise cannot
+    // be caught and retried either - the exception is delivered asynchronously on the main
+    // looper, long after the start call returned - so it must not be made in the first
+    // place for services which never become foreground services.
+    @SuppressWarnings("ConstantConditions")
+    private void startPlainServiceCompat(final Intent intent) {
+        try {
+            Log.d(TAG, String.format("Starting service: %s", intent.getComponent().getClassName()));
+            mContext.startService(intent);
+        } catch (Exception e) {
+            // background start restrictions can refuse this when no foreground service of
+            // ours is running; there is nothing useful to fall back to, so just record it
+            Log.e(TAG, "Could not start service: " + e);
         }
     }
 
