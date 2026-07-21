@@ -13,10 +13,8 @@ import static com.eveningoutpost.dexdrip.utilitymodels.Constants.MINUTE_IN_MS;
 /**
  * Observed reading cadence, used to derive follower staleness and gap thresholds.
  *
- * A follower cannot know which sensor the master collects from, so thresholds are derived
- * from the interval actually observed between received readings rather than assuming the
- * five minute Dexcom cadence: sensors delivering every one or two minutes would otherwise
- * have small gaps go undetected and faults reported several readings late.
+ * A follower cannot know which sensor the master collects from, so these are derived from
+ * the interval actually observed between received readings rather than assumed.
  */
 public class FollowerCadence {
 
@@ -29,8 +27,7 @@ public class FollowerCadence {
     private static volatile long cachedInterval = DEFAULT_INTERVAL_MS;
     private static volatile long cachedAt = 0;
 
-    // Median interval between recent readings. The median rather than the mean so that
-    // gaps in the sampled window do not inflate the result.
+    // Median interval between recent readings - the median so gaps do not inflate it.
     public static long intervalMs() {
         if (cachedAt > 0 && JoH.msSince(cachedAt) < RECOMPUTE_MS) return cachedInterval;
         long result = DEFAULT_INTERVAL_MS;
@@ -55,16 +52,15 @@ public class FollowerCadence {
         return Math.max(MINUTE_IN_MS, interval / 5);
     }
 
-    // Data is stale once a reading is clearly missed. Floored so that fast cadences do not
-    // report a fault on ordinary delivery jitter.
+    // Data is stale once a reading is clearly missed. Floored to allow for jitter.
     public static long staleMs() {
         final long interval = intervalMs();
         return Math.max(MINUTE_IN_MS * 3, interval + slack(interval));
     }
 
-    // An interior hole worth backfilling: more than two missed readings.
+    // An interior hole worth backfilling: at least one missed reading.
     public static long gapMs() {
         final long interval = intervalMs();
-        return interval * 2 + slack(interval);
+        return interval + slack(interval);
     }
 }
