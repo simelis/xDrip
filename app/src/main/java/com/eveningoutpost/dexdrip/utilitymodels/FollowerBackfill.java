@@ -18,7 +18,8 @@ import static com.eveningoutpost.dexdrip.utilitymodels.Constants.MINUTE_IN_MS;
  * The timestamp in a bfr request tells the master how far the follower's data reaches, and
  * the master answers with its backfill blob whenever it holds anything newer. With an
  * interior gap the report is the last reading before that gap, since local data is only
- * contiguous up to there.
+ * contiguous up to there. The blob covers the master's whole 24 hour window rather than
+ * just the reported gap, so a single answered request closes every gap within it.
  */
 public class FollowerBackfill {
 
@@ -59,20 +60,21 @@ public class FollowerBackfill {
         }
     }
 
-    // Oldest interior gap which has not been declined, as "older:newer", or null for none.
-    private static String oldestOpenGap(final List<BgReading> readings) {
-        String result = null;
+    // Newest interior gap which has not been declined, as "older:newer", or null for none.
+    // The newest is the one most likely to still be held by the master, and the answer
+    // covers the whole window, so asking about it fills the older gaps as well.
+    private static String openGap(final List<BgReading> readings) {
         for (int i = 0; i < readings.size() - 1; i++) {
             final long newer = readings.get(i).timestamp; // list is newest first
             final long older = readings.get(i + 1).timestamp;
             if (newer - older > FollowerCadence.gapMs()) {
                 final String signature = signature(older, newer);
                 synchronized (declined) {
-                    if (!declined.contains(signature)) result = signature; // oldest wins
+                    if (!declined.contains(signature)) return signature;
                 }
             }
         }
-        return result;
+        return null;
     }
 
     // Payload for a bfr request: the newest local reading, or "older^newer" for an interior
@@ -81,7 +83,7 @@ public class FollowerBackfill {
     public static String requestPayload() {
         final List<BgReading> readings = BgReading.latestForGraph(MAX_READINGS, JoH.tsl() - WINDOW_MS);
         if (readings == null || readings.isEmpty()) return "";
-        final String gap = oldestOpenGap(readings);
+        final String gap = openGap(readings);
         if (gap != null) return gap.replace(':', '^');
         final long oldest = readings.get(readings.size() - 1).timestamp;
         if (JoH.msSince(oldest) < LEADING_WINDOW_MS) {
@@ -108,7 +110,7 @@ public class FollowerBackfill {
         if (readings == null || readings.isEmpty()) {
             reason = "no local data";
         } else {
-            gap = oldestOpenGap(readings);
+            gap = openGap(readings);
             if (gap != null) {
                 if (!gap.equals(lastGapSignature)) {
                     // new or still-shrinking gap - start / restart observing it
