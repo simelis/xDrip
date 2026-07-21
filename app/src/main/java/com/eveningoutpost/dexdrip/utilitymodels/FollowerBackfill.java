@@ -40,9 +40,23 @@ public class FollowerBackfill {
     private static volatile String lastRequestedSignature = null;
     private static volatile int requestAttempts = 0;
 
-    // gaps the master will not fill, skipped when choosing which gap to ask about
+    // gaps the master will not fill, skipped when choosing which gap to ask about;
+    // persisted so a restart does not walk through declining them all again
+    private static final String DECLINED_STORE = "follower-backfill-declined";
     private static final int MAX_DECLINED = 20;
     private static final Set<String> declined = new LinkedHashSet<>();
+    private static volatile boolean declinedLoaded = false;
+
+    private static void loadDeclined() {
+        if (declinedLoaded) return;
+        synchronized (declined) {
+            if (declinedLoaded) return;
+            for (final String entry : PersistentStore.getString(DECLINED_STORE).split(",")) {
+                if (entry.length() > 0) declined.add(entry);
+            }
+            declinedLoaded = true;
+        }
+    }
 
     private static String signature(final long older, final long newer) {
         return older + ":" + newer;
@@ -61,6 +75,7 @@ public class FollowerBackfill {
     }
 
     private static void decline(final String signature, final String why) {
+        loadDeclined();
         synchronized (declined) {
             if (declined.add(signature)) {
                 final Iterator<String> oldest = declined.iterator();
@@ -68,6 +83,7 @@ public class FollowerBackfill {
                     oldest.next();
                     oldest.remove();
                 }
+                PersistentStore.setString(DECLINED_STORE, String.join(",", declined));
                 UserError.Log.uel(TAG, "Not asking again about gap " + describe(signature) + ": " + why);
             }
         }
@@ -77,6 +93,7 @@ public class FollowerBackfill {
     // The newest is the one most likely to still be held by the master, and the answer
     // covers the whole window, so asking about it fills the older gaps as well.
     private static String openGap(final List<BgReading> readings) {
+        loadDeclined();
         for (int i = 0; i < readings.size() - 1; i++) {
             final long newer = readings.get(i).timestamp; // list is newest first
             final long older = readings.get(i + 1).timestamp;
