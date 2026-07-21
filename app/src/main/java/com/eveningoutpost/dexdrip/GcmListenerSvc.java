@@ -467,11 +467,6 @@ public class GcmListenerSvc extends JamListenerSvc {
                             BgReading.bgReadingInsertFromJson(bgr);
                         }
                         GcmActivity.resetBgSyncBackoff(); // fresh data arrived
-                        com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag.onReadingReceived();
-                        if (bgs.length > 1) { // multi-reading packet == a backfill blob
-                            com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag.onBackfillReceived(bgs.length, payload.length());
-                        }
-
                         if (Pref.getBooleanDefaultFalse("follower_chime") && JoH.pratelimit("bgs-notify", 1200)) {
                             JoH.showNotification("New glucose data @" + JoH.hourMinuteString(), "Follower Chime: will alert whenever it has been more than 20 minutes since last", null, 60311, true, true, true);
                             UserError.Log.uel(TAG, "Follower Chime");
@@ -504,8 +499,7 @@ public class GcmListenerSvc extends JamListenerSvc {
                 } else if (action.equals("bfr")) {
                     if (Pref.getBooleanDefaultFalse("plus_follow_master")) {
                         Log.i(TAG, "Processing backfill location request as we are master");
-                        // payload is "newestTs", extended to "olderTs^newerTs" by followers
-                        // reporting an interior gap; older versions send the single form
+                        // "newestTs", or "olderTs^newerTs" from a follower reporting a gap
                         final String range[] = payload.split("\\^");
                         final long remoteRecent = JoH.tolerantParseLong(range[0], 0);
                         final long gapEnd = range.length > 1 ? JoH.tolerantParseLong(range[1], 0) : 0;
@@ -513,12 +507,10 @@ public class GcmListenerSvc extends JamListenerSvc {
                         if (bgReading != null && bgReading.timestamp > remoteRecent) {
                             if (gapEnd > remoteRecent
                                     && BgReading.latestForGraph(1, remoteRecent + 1, gapEnd - 1).isEmpty()) {
-                                // we hold nothing inside the requested gap - the standard
-                                // blob cannot help, so say so instead of sending one; the
-                                // follower then stops asking rather than inferring the
-                                // same thing from repeated silence
+                                // we hold nothing inside the gap - say so instead of
+                                // sending a blob which cannot help
                                 if (JoH.pratelimit("gcm-bfe", 60)) {
-                                    UserError.Log.d(TAG, "Cannot fill requested gap: " + payload);
+                                    UserError.Log.d(TAG, "Cannot fill requested gap " + FollowerBackfill.describe(payload));
                                     GcmActivity.sendBackfillEmpty(remoteRecent + "^" + gapEnd);
                                 }
                             } else {
@@ -530,7 +522,7 @@ public class GcmListenerSvc extends JamListenerSvc {
                     }
                 } else if (action.equals("bfe")) {
                     if (Home.get_follower()) {
-                        Log.i(TAG, "Received backfill cannot-fill reply: " + payload);
+                        Log.i(TAG, "Master cannot fill gap " + FollowerBackfill.describe(payload));
                         FollowerBackfill.markGapUnfillable(payload);
                     }
                 } else if (action.equals("sensorupdate")) {
