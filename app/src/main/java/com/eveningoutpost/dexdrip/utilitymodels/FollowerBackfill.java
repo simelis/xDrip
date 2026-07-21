@@ -48,6 +48,18 @@ public class FollowerBackfill {
         return older + ":" + newer;
     }
 
+    // "older:newer" or "older^newer" as times and duration, for logging
+    public static String describe(final String range) {
+        if (range == null) return "unknown";
+        final String[] ends = range.split("[:^]");
+        if (ends.length != 2) return range;
+        final long older = JoH.tolerantParseLong(ends[0], 0);
+        final long newer = JoH.tolerantParseLong(ends[1], 0);
+        if (older <= 0 || newer <= older) return range;
+        return JoH.dateTimeText(older) + " to " + JoH.hourMinuteString(newer)
+                + " (" + JoH.niceTimeScalar(newer - older) + ")";
+    }
+
     private static void decline(final String signature, final String why) {
         synchronized (declined) {
             if (declined.add(signature)) {
@@ -56,7 +68,7 @@ public class FollowerBackfill {
                     oldest.next();
                     oldest.remove();
                 }
-                UserError.Log.uel(TAG, "Not asking again about gap (" + signature + "): " + why);
+                UserError.Log.uel(TAG, "Not asking again about gap " + describe(signature) + ": " + why);
             }
         }
     }
