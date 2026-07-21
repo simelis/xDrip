@@ -29,6 +29,7 @@ public class FollowerBackfill {
     private static final long LEADING_WINDOW_MS = HOUR_IN_MS * 20; // history shallower than this may exist on master
     private static final long STABLE_MS = MINUTE_IN_MS * 3;     // a replay moves gap boundaries well within this
     private static final int MAX_READINGS = 300;                // matches master blob limit
+    private static final int REQUEST_INTERVAL_SECONDS = 900;    // the master limits how often it will answer
 
     // gap observed on the previous evaluation, for the is-it-shrinking check
     private static volatile String lastGapSignature = null;
@@ -127,7 +128,7 @@ public class FollowerBackfill {
                 }
             }
         }
-        if (reason != null && JoH.pratelimit("follower-gap-backfill", 5400)) {
+        if (reason != null && JoH.pratelimit("follower-gap-backfill", REQUEST_INTERVAL_SECONDS)) {
             if (gap != null) {
                 if (gap.equals(lastRequestedSignature)) {
                     if (++requestAttempts >= MAX_ATTEMPTS_PER_GAP) {
