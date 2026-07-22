@@ -395,15 +395,15 @@ public class GcmActivity extends FauxActivity {
 
     private static volatile long last_probe_request = 0;
 
-    // Follower-side: actively verify the master<->follower channel while data is stale.
-    // The master answers rlcl with its ping (rate limited on its side); any inbound
-    // message refreshes GcmListenerSvc.lastMessageReceived which the fault classifier uses.
-    // Returns true when a probe was actually sent.
+    // Follower-side: ask the master for a sensor battery update while data is stale. sbr is
+    // answered only by a master, and the sbu reply is master-only, so it reaches the fault
+    // classifier as a genuine master heartbeat - unlike a broadcast ping, which any
+    // follower would also answer. Returns true when a probe was actually sent.
     public static boolean followerLinkProbe() {
         if (token != null && JoH.tsl() - last_probe_request > (60 * 1000 * 10)) {
             last_probe_request = JoH.tsl();
             Log.d(TAG, "Sending follower link probe");
-            GcmActivity.sendMessage("rlcl", new RollCall().populate().toS());
+            GcmActivity.sendMessage("sbr", "");
             return true;
         }
         return false;

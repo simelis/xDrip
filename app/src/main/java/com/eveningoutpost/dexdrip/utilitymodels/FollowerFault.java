@@ -63,7 +63,9 @@ public class FollowerFault {
             return new Verdict(Lane.FOLLOWER_OFFLINE, xdrip.gs(R.string.follower_fault_device_offline));
         }
 
-        final long lastRx = GcmListenerSvc.lastMessageReceived;
+        // the master specifically, not any device on the channel: with a second follower
+        // present, general sync traffic keeps flowing while the master is off
+        final long lastRx = GcmListenerSvc.lastMasterMessageReceived;
         final long linkAge = lastRx > 0 ? msSince(lastRx) : -1;
         final boolean linkAlive = linkAge > -1 && linkAge < FRESH_LINK_MS;
 
