@@ -37,11 +37,20 @@ public class Span {
     }
 
     public static SpannableString join(boolean add_spaces, SpannableString... args) {
+        return join(add_spaces ? " " : "", args);
+    }
+
+    // one line per entry
+    public static SpannableString joinLines(SpannableString... args) {
+        return join("\n", args);
+    }
+
+    private static SpannableString join(String separator, SpannableString... args) {
         final SpannableStringBuilder builder = new SpannableStringBuilder();
         for (SpannableString arg : args) {
-            if (arg == null) continue;
-            if (add_spaces && builder.length() > 0) {
-                builder.append(" ");
+            if (arg == null || arg.length() == 0) continue;
+            if (separator.length() > 0 && builder.length() > 0) {
+                builder.append(separator);
             }
             builder.append(arg);
         }
