@@ -2101,7 +2101,7 @@
     <string name="follower_fault_device_offline">This device is offline</string>
     <string name="follower_fault_master_cannot_reach_sensor">Master cannot reach sensor: %1$s (reported %2$s ago)</string>
     <string name="follower_fault_sensor_state">%1$s (reported %2$s ago)</string>
-    <string name="follower_fault_no_glucose_data">Master reachable but no glucose data</string>
+    <string name="follower_fault_no_glucose_data">Heard from master %1$s ago but no glucose data</string>
     <string name="follower_fault_nothing_from_master">Nothing from master for %1$s</string>
     <string name="follower_fault_a_long_time">a long time</string>
 </resources>

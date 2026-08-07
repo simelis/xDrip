@@ -87,7 +87,9 @@ public class FollowerFault {
                 return new Verdict(lane, xdrip.gs(R.string.follower_fault_master_cannot_reach_sensor,
                         s.remoteStatus, JoH.niceTimeScalar(s.statusAgeMs)));
             case DATA_GAP:
-                return new Verdict(lane, xdrip.gs(R.string.follower_fault_no_glucose_data));
+                // this lane implies the link was alive, so a link age is always present
+                return new Verdict(lane, xdrip.gs(R.string.follower_fault_no_glucose_data,
+                        JoH.niceTimeScalar(s.linkAgeMs)));
             case MASTER_FOLLOWER_LINK:
                 return new Verdict(lane, xdrip.gs(R.string.follower_fault_nothing_from_master,
                         s.linkAgeMs > -1 ? JoH.niceTimeScalar(s.linkAgeMs) : xdrip.gs(R.string.follower_fault_a_long_time)));
