@@ -18,8 +18,9 @@ import static com.eveningoutpost.dexdrip.utilitymodels.Constants.MINUTE_IN_MS;
  * The timestamp in a bfr request tells the master how far the follower's data reaches, and
  * the master answers with its backfill blob whenever it holds anything newer. With an
  * interior gap the report is the last reading before that gap, since local data is only
- * contiguous up to there. The blob covers the master's whole 24 hour window rather than
- * just the reported gap, so a single answered request closes every gap within it.
+ * contiguous up to there. A master which understands ranges sends its readings from the
+ * gap onwards; older masters send their whole 24 hour window. The oldest open gap is the
+ * one asked about, so either answer covers every open gap at once.
  */
 public class FollowerBackfill {
 
@@ -89,12 +90,12 @@ public class FollowerBackfill {
         }
     }
 
-    // Newest interior gap which has not been declined, as "older:newer", or null for none.
-    // The newest is the one most likely to still be held by the master, and the answer
-    // covers the whole window, so asking about it fills the older gaps as well.
+    // Oldest interior gap which has not been declined, as "older:newer", or null for none.
+    // A ranged answer reaches from the requested gap to now, so asking about the oldest
+    // gap covers every open gap with a single answer.
     private static String openGap(final List<BgReading> readings) {
         loadDeclined();
-        for (int i = 0; i < readings.size() - 1; i++) {
+        for (int i = readings.size() - 2; i >= 0; i--) {
             final long newer = readings.get(i).timestamp; // list is newest first
             final long older = readings.get(i + 1).timestamp;
             if (newer - older > FollowerCadence.gapMs()) {
