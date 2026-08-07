@@ -309,41 +309,34 @@ public class DoNothingService extends Service {
         }
     }
 
+    // a healthy master reports a whitespace-only status, which must not occupy a line
+    private static SpannableString visibleOrEmpty(final SpannableString status) {
+        return status.toString().trim().length() > 0 ? status : new SpannableString("");
+    }
+
     public static SpannableString nanoStatus() {
-        SpannableString pingStatus = null;
-        if (lastMessageReceived > 0) {
-            long pingSince = msSince(lastMessageReceived);
-            if (pingSince > Constants.MINUTE_IN_MS * 30) {
-                pingStatus = Span.colorSpan("No follower sync for: " + JoH.niceTimeScalar(pingSince), BAD.color());
-            }
-        }
         if (Home.get_follower()) {
             updateLastBg();
+            // A fault verdict is shown as soon as it exists, and already embeds the remote
+            // status text. Without one, the master's own status is at most whitespace while
+            // collection is healthy, so showing it whenever it has visible text surfaces
+            // warnings such as sensor errors while readings are still arriving, without
+            // adding noise in normal operation. No reading age is repeated here: the signal
+            // missed banner already shows it, and the verdicts label what they report.
             final FollowerFault.Verdict verdict = FollowerFault.classify();
-            // when we have a verdict it already embeds the remote status text
             final SpannableString remoteStatus = verdict.lane != FollowerFault.Lane.NONE
                     ? Span.colorSpan(verdict.message, verdict.lane == FollowerFault.Lane.SENSOR_FAULT ? CRITICAL.color() : BAD.color())
-                    : FollowerFault.searchStatusObsolete() ? new SpannableString("") : NanoStatus.getRemote();
-            if (last_bg != null) {
-                // show how long data has been missing once it is clearly overdue
-                final SpannableString lastBgStatus =
-                        msSince(last_bg.timestamp) > Constants.MINUTE_IN_MS * 15
-                                ? Span.colorSpan("Last from master: " + JoH.niceTimeSince(last_bg.timestamp) + " ago", NOTICE.color())
-                                : null;
-                // A fault verdict is shown as soon as it exists - the classifier reacts
-                // sooner than the overdue threshold above, so gating it on that would
-                // hide the reason for a gap during the first minutes of one. The master's
-                // own collector status is blank while collection is healthy, so showing it
-                // whenever it is non-empty surfaces warnings such as sensor errors while
-                // readings are still arriving, without adding noise in normal operation.
-                if (verdict.lane != FollowerFault.Lane.NONE || lastBgStatus != null || remoteStatus.length() > 0) {
-                    return Span.join(true, remoteStatus, pingStatus, lastBgStatus);
-                }
-            } else {
-                return Span.join(true, remoteStatus, pingStatus, new SpannableString(gs(R.string.no_data_received_from_master_yet)));
+                    : FollowerFault.searchStatusObsolete() ? new SpannableString("") : visibleOrEmpty(NanoStatus.getRemote());
+            if (last_bg == null) {
+                return Span.joinLines(remoteStatus, new SpannableString(gs(R.string.no_data_received_from_master_yet)));
             }
-        } else {
-            return Span.join(true, pingStatus);
+            return remoteStatus.length() > 0 ? remoteStatus : null;
+        }
+        if (lastMessageReceived > 0) {
+            final long pingSince = msSince(lastMessageReceived);
+            if (pingSince > Constants.MINUTE_IN_MS * 30) {
+                return Span.colorSpan("No follower sync for: " + JoH.niceTimeScalar(pingSince), BAD.color());
+            }
         }
         return null;
     }
