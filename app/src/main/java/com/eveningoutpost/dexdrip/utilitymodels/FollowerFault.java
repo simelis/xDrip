@@ -56,65 +56,95 @@ public class FollowerFault {
 
     private static Verdict classifyInternal() {
         if (!Home.get_follower()) return new Verdict(Lane.NONE, "");
-        final long dataAge = BgReading.getTimeSinceLastReading();
-        if (dataAge < FollowerCadence.staleMs()) return new Verdict(Lane.NONE, "");
-
-        if (!anyNetworkConnected()) {
-            return new Verdict(Lane.FOLLOWER_OFFLINE, xdrip.gs(R.string.follower_fault_device_offline));
-        }
-
-        // the master specifically, not any device on the channel: with a second follower
-        // present, general sync traffic keeps flowing while the master is off
-        final long lastRx = GcmListenerSvc.lastMasterMessageReceived;
-        final long linkAge = lastRx > 0 ? msSince(lastRx) : -1;
-        final boolean linkAlive = linkAge > -1 && linkAge < FRESH_LINK_MS;
-
-        final long statusAge = NanoStatus.getRemoteAgeMs("");
-        final String remote = NanoStatus.getRemote("").toString();
-        // The master resends its status only when the text CHANGES, so an unchanged
-        // status is still current no matter how long ago it arrived - provided the sync
-        // channel is alive, since a working channel is what vouches that a change would
-        // have reached us. A sensor error lasting an hour must keep classifying as a
-        // sensor fault rather than degrade to the generic lane after a fixed window;
-        // the age shown with the verdict then reads as "reported this long ago and
-        // unchanged since". Only once the channel goes quiet does the fixed window
-        // apply, because then nothing vouches for the stored status any more.
-        if (statusAge > -1 && (statusAge < FRESH_STATUS_MS || linkAlive) && remote.length() > 0) {
-            // A master which sends the machine-readable collector state token has already
-            // classified itself - no string matching needed. The display text still comes
-            // from the human-readable status. Masters without the token (older app
-            // versions, collectors not exposing one) fall back to matching the text.
-            final String state = freshCollectorState(linkAlive);
-            if (NanoStatus.STATE_SENSOR_PROBLEM.equals(state)) {
+        final Signals s = new Signals(
+                BgReading.getTimeSinceLastReading(),
+                FollowerCadence.staleMs(),
+                anyNetworkConnected(),
+                // the master specifically, not any device on the channel: with a second
+                // follower present, general sync traffic keeps flowing while the master is off
+                ageOf(GcmListenerSvc.lastMasterMessageReceived),
+                NanoStatus.getRemoteAgeMs(""),
+                NanoStatus.getRemoteAgeMs(NanoStatus.COLLECTOR_STATE_PREFIX),
+                NanoStatus.getRemote("").toString(),
+                NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString());
+        final Lane lane = laneFor(s);
+        switch (lane) {
+            case FOLLOWER_OFFLINE:
+                return new Verdict(lane, xdrip.gs(R.string.follower_fault_device_offline));
+            case SENSOR_FAULT:
                 // no "master reports" prefix: the same string is also shown verbatim when
                 // readings are still arriving, and on a follower a sensor state can only
                 // have come from the master
-                return new Verdict(Lane.SENSOR_FAULT,
-                        xdrip.gs(R.string.follower_fault_sensor_state, remote, JoH.niceTimeScalar(statusAge)));
+                return new Verdict(lane, xdrip.gs(R.string.follower_fault_sensor_state,
+                        s.remoteStatus, JoH.niceTimeScalar(s.statusAgeMs)));
+            case SENSOR_MASTER_LINK:
+                return new Verdict(lane, xdrip.gs(R.string.follower_fault_master_cannot_reach_sensor,
+                        s.remoteStatus, JoH.niceTimeScalar(s.statusAgeMs)));
+            case DATA_GAP:
+                return new Verdict(lane, xdrip.gs(R.string.follower_fault_no_glucose_data));
+            case MASTER_FOLLOWER_LINK:
+                return new Verdict(lane, xdrip.gs(R.string.follower_fault_nothing_from_master,
+                        s.linkAgeMs > -1 ? JoH.niceTimeScalar(s.linkAgeMs) : xdrip.gs(R.string.follower_fault_a_long_time)));
+            default:
+                return new Verdict(Lane.NONE, "");
+        }
+    }
+
+    private static long ageOf(final long timestamp) {
+        return timestamp > 0 ? msSince(timestamp) : -1;
+    }
+
+    // Everything the classification looks at, captured in one place so the decision
+    // below is a pure function the unit tests can drive directly.
+    static final class Signals {
+        final long dataAgeMs;        // since the last reading
+        final long staleAfterMs;     // reading age at which data counts as missing
+        final boolean networkConnected;
+        final long linkAgeMs;        // since the last message from the master, -1 never
+        final long statusAgeMs;      // since the remote status was received, -1 never
+        final long stateAgeMs;       // since the collector state token was received, -1 never
+        final String remoteStatus;   // remote status text, empty when none
+        final String collectorState; // collector state token, empty when none
+
+        Signals(final long dataAgeMs, final long staleAfterMs, final boolean networkConnected,
+                final long linkAgeMs, final long statusAgeMs, final long stateAgeMs,
+                final String remoteStatus, final String collectorState) {
+            this.dataAgeMs = dataAgeMs;
+            this.staleAfterMs = staleAfterMs;
+            this.networkConnected = networkConnected;
+            this.linkAgeMs = linkAgeMs;
+            this.statusAgeMs = statusAgeMs;
+            this.stateAgeMs = stateAgeMs;
+            this.remoteStatus = remoteStatus;
+            this.collectorState = collectorState;
+        }
+    }
+
+    static Lane laneFor(final Signals s) {
+        if (s.dataAgeMs < s.staleAfterMs) return Lane.NONE;
+        if (!s.networkConnected) return Lane.FOLLOWER_OFFLINE;
+
+        final boolean linkAlive = s.linkAgeMs > -1 && s.linkAgeMs < FRESH_LINK_MS;
+
+        // The master only resends its status when the text changes, so age alone does not
+        // make it stale: trust it while the sync channel is alive, and for a fixed window
+        // once it is not.
+        if (s.statusAgeMs > -1 && (s.statusAgeMs < FRESH_STATUS_MS || linkAlive) && s.remoteStatus.length() > 0) {
+            // classify from the state token when the master sends one, else match the text
+            final String state = freshCollectorState(s, linkAlive);
+            if (NanoStatus.STATE_SENSOR_PROBLEM.equals(state)) {
+                return Lane.SENSOR_FAULT;
             } else if (NanoStatus.STATE_SENSOR_LINK.equals(state)) {
-                return new Verdict(Lane.SENSOR_MASTER_LINK,
-                        xdrip.gs(R.string.follower_fault_master_cannot_reach_sensor, remote, JoH.niceTimeScalar(statusAge)));
+                return Lane.SENSOR_MASTER_LINK;
             } else if (NanoStatus.STATE_OK.equals(state)) {
-                // the master vouches its sensor side is fine - skip the string matching
-                // and fall through to the link lanes below
+                // sensor side is fine - fall through to the link lanes
             } else {
-                if (matchesSensorState(remote)) {
-                    return new Verdict(Lane.SENSOR_FAULT,
-                            xdrip.gs(R.string.follower_fault_sensor_state, remote, JoH.niceTimeScalar(statusAge)));
-                }
-                if (remote.startsWith(SEARCHING_FOR_PREFIX)) {
-                    return new Verdict(Lane.SENSOR_MASTER_LINK,
-                            xdrip.gs(R.string.follower_fault_master_cannot_reach_sensor, remote, JoH.niceTimeScalar(statusAge)));
-                }
+                if (matchesSensorState(s.remoteStatus)) return Lane.SENSOR_FAULT;
+                if (s.remoteStatus.startsWith(SEARCHING_FOR_PREFIX)) return Lane.SENSOR_MASTER_LINK;
             }
         }
 
-        if (linkAlive) {
-            return new Verdict(Lane.DATA_GAP, xdrip.gs(R.string.follower_fault_no_glucose_data));
-        }
-
-        return new Verdict(Lane.MASTER_FOLLOWER_LINK, xdrip.gs(R.string.follower_fault_nothing_from_master,
-                linkAge > -1 ? JoH.niceTimeScalar(linkAge) : xdrip.gs(R.string.follower_fault_a_long_time)));
+        return linkAlive ? Lane.DATA_GAP : Lane.MASTER_FOLLOWER_LINK;
     }
 
     // Current readings prove the master reached the sensor, so a stored status saying it
@@ -126,14 +156,12 @@ public class FollowerFault {
                 || NanoStatus.getRemote("").toString().startsWith(SEARCHING_FOR_PREFIX);
     }
 
-    // Current machine-readable collector state from a master which sends one, null
-    // otherwise. Change gated like the display string, so the same trust rule applies:
-    // current while the sync channel is alive, for the fixed window once it is not.
-    private static String freshCollectorState(final boolean linkAlive) {
-        final long age = NanoStatus.getRemoteAgeMs(NanoStatus.COLLECTOR_STATE_PREFIX);
-        if (age < 0 || (age > FRESH_STATUS_MS && !linkAlive)) return null;
-        final String state = NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString();
-        return state.length() > 0 ? state : null;
+    // Collector state token from a master which sends one, null otherwise. Change gated
+    // like the display string, so the same trust rule applies: current while the sync
+    // channel is alive, for the fixed window once it is not.
+    private static String freshCollectorState(final Signals s, final boolean linkAlive) {
+        if (s.stateAgeMs < 0 || (s.stateAgeMs > FRESH_STATUS_MS && !linkAlive)) return null;
+        return s.collectorState.length() > 0 ? s.collectorState : null;
     }
 
     // Does the master's collector status text indicate a sensor-side problem?
