@@ -535,7 +535,9 @@ public class GcmListenerSvc extends JamListenerSvc {
                                     GcmActivity.sendBackfillEmpty(remoteRecent + "^" + gapEnd);
                                 }
                             } else {
-                                GcmActivity.syncBGTable2();
+                                // a range means the follower holds the readings either side
+                                // of the gap: send from its older edge rather than the whole window
+                                GcmActivity.syncBGTable2(gapEnd > remoteRecent ? remoteRecent + 1 : 0);
                             }
                         } else {
                             Log.d(TAG, "We do not have any more recent data to offer than: " + (bgReading != null ? JoH.dateTimeText(bgReading.timestamp) : "no data"));
