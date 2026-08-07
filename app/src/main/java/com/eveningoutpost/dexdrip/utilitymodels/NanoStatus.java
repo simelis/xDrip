@@ -250,8 +250,12 @@ public class NanoStatus {
     }
 
     public static void setRemote(final String prefix, final String json) {
-        PersistentStore.setString(REMOTE_COLLECTOR_STATUS_STORE + prefix, json);
-        PersistentStore.setLong(REMOTE_COLLECTOR_STATUS_STORE + prefix + "-TS", JoH.tsl());
+        // stamp only when the content differs, so the age reads as how long this status
+        // has been in place and redelivery of the same status cannot make it look newer
+        if (PersistentStore.updateStringIfDifferent(REMOTE_COLLECTOR_STATUS_STORE + prefix, json)
+                || PersistentStore.getLong(REMOTE_COLLECTOR_STATUS_STORE + prefix + "-TS") == 0) {
+            PersistentStore.setLong(REMOTE_COLLECTOR_STATUS_STORE + prefix + "-TS", JoH.tsl());
+        }
     }
 
     // ms since the last remote collector status was received, -1 if never received
