@@ -544,7 +544,7 @@ public class GcmActivity extends FauxActivity {
         if (token != null) {
             if ((JoH.tsl() - last_sync_request) > (60 * 1000 * (5 + bg_sync_backoff))) {
                 last_sync_request = JoH.tsl();
-                // reports from before any interior gap so the master's 24h blob can fill it
+                // reports from before any interior gap, as a range when one is known
                 final String reportPayload = FollowerBackfill.requestPayload();
                 if (JoH.pratelimit("gcm-bfr", 299)) {
                     GcmActivity.sendMessage("bfr", reportPayload);
@@ -562,6 +562,12 @@ public class GcmActivity extends FauxActivity {
     }
 
     static synchronized void syncBGTable2() {
+        syncBGTable2(0);
+    }
+
+    // from > 0 limits the blob to readings after that time: answering an explicit gap
+    // range, where the follower already holds the readings either side of the gap
+    static synchronized void syncBGTable2(final long from) {
         if (!Sensor.isActive()) return;
         new Thread() {
             @Override
@@ -575,7 +581,8 @@ public class GcmActivity extends FauxActivity {
                     // Since this is a big update, also update sensor and calibrations
                     syncSensor(Sensor.currentSensor(), true);
 
-                    final List<BgReading> bgReadings = BgReading.latestForGraph(300, JoH.tsl() - (24 * 60 * 60 * 1000));
+                    final List<BgReading> bgReadings = BgReading.latestForGraph(300,
+                            from > 0 ? from : JoH.tsl() - (24 * 60 * 60 * 1000));
 
                     StringBuilder stringBuilder = new StringBuilder();
                     for (BgReading bgReading : bgReadings) {
