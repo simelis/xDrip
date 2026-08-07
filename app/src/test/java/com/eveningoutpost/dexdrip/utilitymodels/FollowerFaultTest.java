@@ -1,0 +1,141 @@
+package com.eveningoutpost.dexdrip.utilitymodels;
+
+import static com.google.common.truth.Truth.assertThat;
+
+import com.eveningoutpost.dexdrip.utilitymodels.FollowerFault.Lane;
+import com.eveningoutpost.dexdrip.utilitymodels.FollowerFault.Signals;
+
+import org.junit.Test;
+
+/**
+ * Truth table for the follower fault classifier.
+ *
+ * Ages are given in minutes; -1 means never seen. The trust windows under test:
+ * the sync link counts as alive under 20 minutes, and a stored status is trusted
+ * while the link is alive, or for 25 minutes once it is not.
+ */
+public class FollowerFaultTest {
+
+    private static final long MINUTE = 60_000;
+    private static final long STALE_AFTER = 7 * MINUTE;
+
+    private static final String NO_STATUS = "";
+    private static final String NO_TOKEN = "";
+    private static final String SEARCHING = "Searching for 8087";
+
+    private static Signals signals(final long dataAgeMins, final boolean network, final long linkAgeMins,
+                                   final long statusAgeMins, final long stateAgeMins,
+                                   final String remoteStatus, final String collectorState) {
+        return new Signals(
+                dataAgeMins * MINUTE, STALE_AFTER, network,
+                linkAgeMins < 0 ? -1 : linkAgeMins * MINUTE,
+                statusAgeMins < 0 ? -1 : statusAgeMins * MINUTE,
+                stateAgeMins < 0 ? -1 : stateAgeMins * MINUTE,
+                remoteStatus, collectorState);
+    }
+
+    @Test
+    public void currentDataIsNeverAFault() {
+        assertThat(FollowerFault.laneFor(signals(5, false, -1, 1, 1, SEARCHING, NanoStatus.STATE_SENSOR_LINK)))
+                .isEqualTo(Lane.NONE);
+    }
+
+    @Test
+    public void dataAgeAtTheThresholdCountsAsStale() {
+        assertThat(FollowerFault.laneFor(signals(7, true, 2, -1, -1, NO_STATUS, NO_TOKEN)))
+                .isNotEqualTo(Lane.NONE);
+    }
+
+    @Test
+    public void noNetworkClassifiesAsOffline() {
+        assertThat(FollowerFault.laneFor(signals(30, false, 2, 1, 1, SEARCHING, NO_TOKEN)))
+                .isEqualTo(Lane.FOLLOWER_OFFLINE);
+    }
+
+    @Test
+    public void liveLinkWithoutStatusIsADataGap() {
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, -1, -1, NO_STATUS, NO_TOKEN)))
+                .isEqualTo(Lane.DATA_GAP);
+    }
+
+    @Test
+    public void deadLinkWithoutStatusIsAMasterLinkFault() {
+        assertThat(FollowerFault.laneFor(signals(30, true, 25, -1, -1, NO_STATUS, NO_TOKEN)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+    }
+
+    @Test
+    public void noLinkEverIsAMasterLinkFault() {
+        assertThat(FollowerFault.laneFor(signals(30, true, -1, -1, -1, NO_STATUS, NO_TOKEN)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+    }
+
+    @Test
+    public void searchingTextClassifiesAsSensorMasterLink() {
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, -1, SEARCHING, NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_MASTER_LINK);
+    }
+
+    @Test
+    public void sensorStateTextClassifiesAsSensorFault() {
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, -1, "Sensor Failed", NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_FAULT);
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, -1, "Sensor Errors", NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_FAULT);
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, -1, "Starting Sensor", NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_FAULT);
+    }
+
+    @Test
+    public void unrecognisedStatusTextFallsToTheLinkLanes() {
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, -1, "Some other status", NO_TOKEN)))
+                .isEqualTo(Lane.DATA_GAP);
+        assertThat(FollowerFault.laneFor(signals(30, true, 25, 5, -1, "Some other status", NO_TOKEN)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+    }
+
+    @Test
+    public void stateTokenBeatsTextMatching() {
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, 5, "Some other status", NanoStatus.STATE_SENSOR_PROBLEM)))
+                .isEqualTo(Lane.SENSOR_FAULT);
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, 5, "Some other status", NanoStatus.STATE_SENSOR_LINK)))
+                .isEqualTo(Lane.SENSOR_MASTER_LINK);
+    }
+
+    @Test
+    public void okTokenSkipsTextMatching() {
+        // the master vouches its sensor side is fine even though the text would match
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, 5, "Sensor Failed", NanoStatus.STATE_OK)))
+                .isEqualTo(Lane.DATA_GAP);
+    }
+
+    @Test
+    public void staleTokenFallsBackToTextMatching() {
+        // token too old to trust with a dead link, but the status text still qualifies
+        assertThat(FollowerFault.laneFor(signals(30, true, 25, 5, 40, SEARCHING, NanoStatus.STATE_OK)))
+                .isEqualTo(Lane.SENSOR_MASTER_LINK);
+    }
+
+    @Test
+    public void unchangedStatusIsTrustedWhileTheLinkIsAlive() {
+        // hours old, but the live channel vouches a change would have reached us
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 120, -1, SEARCHING, NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_MASTER_LINK);
+    }
+
+    @Test
+    public void staleStatusIsIgnoredOnceTheLinkIsDead() {
+        assertThat(FollowerFault.laneFor(signals(45, true, 25, 40, -1, SEARCHING, NO_TOKEN)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+    }
+
+    @Test
+    public void statusAgeBoundaryIsExclusive() {
+        // exactly at the 25 minute window with a dead link: no longer trusted
+        assertThat(FollowerFault.laneFor(signals(45, true, 25, 25, -1, SEARCHING, NO_TOKEN)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+        // one minute inside the window: still trusted
+        assertThat(FollowerFault.laneFor(signals(45, true, 25, 24, -1, SEARCHING, NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_MASTER_LINK);
+    }
+}
