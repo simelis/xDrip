@@ -28,6 +28,7 @@ public class FollowerFault {
     // staleness is derived from the observed reading cadence, see FollowerCadence
     private static final long FRESH_LINK_MS = MINUTE_IN_MS * 20;   // sync channel considered alive
     private static final long FRESH_STATUS_MS = MINUTE_IN_MS * 25; // remote status considered current
+    private static final long RECOVERY_GRACE_MS = MINUTE_IN_MS * 3; // reading expected within this after recovery
 
     public enum Lane {
         NONE,
@@ -146,7 +147,22 @@ public class FollowerFault {
             }
         }
 
-        return linkAlive ? Lane.DATA_GAP : Lane.MASTER_FOLLOWER_LINK;
+        if (linkAlive) {
+            // a master which has just reported its collector healthy has not had time to
+            // deliver a reading yet, so hold off reporting the gap it is about to close
+            return recentlyRecovered(s) ? Lane.NONE : Lane.DATA_GAP;
+        }
+        return Lane.MASTER_FOLLOWER_LINK;
+    }
+
+    // Status ages are stamped on change, so a small age on a healthy report means the
+    // recovery has only just been announced.
+    private static boolean recentlyRecovered(final Signals s) {
+        if (NanoStatus.STATE_OK.equals(s.collectorState)
+                && s.stateAgeMs > -1 && s.stateAgeMs < RECOVERY_GRACE_MS) return true;
+        // masters without the token report a blank status when healthy
+        return s.remoteStatus.trim().length() == 0
+                && s.statusAgeMs > -1 && s.statusAgeMs < RECOVERY_GRACE_MS;
     }
 
     // Current readings prove the master reached the sensor, so a stored status saying it

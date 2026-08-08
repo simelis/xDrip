@@ -130,6 +130,19 @@ public class FollowerFaultTest {
     }
 
     @Test
+    public void freshRecoveryEarnsASettlingWindow() {
+        // ok token flipped moments ago: the master has not had time to deliver a reading
+        assertThat(FollowerFault.laneFor(signals(10, true, 0, 1, 1, NO_STATUS, NanoStatus.STATE_OK)))
+                .isEqualTo(Lane.NONE);
+        // a tokenless master announces recovery as a freshly blank status
+        assertThat(FollowerFault.laneFor(signals(10, true, 0, 1, -1, " ", NO_TOKEN)))
+                .isEqualTo(Lane.NONE);
+        // the same healthy report grown old: the gap is real
+        assertThat(FollowerFault.laneFor(signals(10, true, 2, 5, 5, NO_STATUS, NanoStatus.STATE_OK)))
+                .isEqualTo(Lane.DATA_GAP);
+    }
+
+    @Test
     public void statusAgeBoundaryIsExclusive() {
         // exactly at the 25 minute window with a dead link: no longer trusted
         assertThat(FollowerFault.laneFor(signals(45, true, 25, 25, -1, SEARCHING, NO_TOKEN)))
