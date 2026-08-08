@@ -595,9 +595,13 @@ public class GcmActivity extends FauxActivity {
             public void run() {
                 final PowerManager.WakeLock wl = JoH.getWakeLock("syncBGTable", 300000);
                 //if ((JoH.ts() - last_sync_fill) > (60 * 1000 * (5 + bg_sync_backoff))) {
-                if (JoH.pratelimit("last-sync-fill", 60 * (5 + bg_sync_backoff))) {
+                // The growing backoff throttles the heavy whole-window blob and only ever
+                // resets on the requesting side, so it accumulates for the life of the
+                // master process, across all followers. Ranged answers are small and
+                // targeted, so they get a fixed floor and do not feed the growth.
+                if (JoH.pratelimit("last-sync-fill", from > 0 ? 300 : 60 * (5 + bg_sync_backoff))) {
                     last_sync_fill = JoH.tsl();
-                    bg_sync_backoff++;
+                    if (from == 0) bg_sync_backoff++;
 
                     // Since this is a big update, also update sensor and calibrations
                     syncSensor(Sensor.currentSensor(), true);
