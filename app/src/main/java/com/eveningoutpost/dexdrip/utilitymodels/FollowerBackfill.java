@@ -4,9 +4,11 @@ import com.eveningoutpost.dexdrip.models.BgReading;
 import com.eveningoutpost.dexdrip.models.JoH;
 import com.eveningoutpost.dexdrip.models.UserError;
 
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static com.eveningoutpost.dexdrip.utilitymodels.Constants.HOUR_IN_MS;
@@ -30,20 +32,27 @@ public class FollowerBackfill {
     private static final long LEADING_WINDOW_MS = HOUR_IN_MS * 20; // history shallower than this may exist on master
     private static final long STABLE_MS = MINUTE_IN_MS * 3;     // a replay moves gap boundaries well within this
     private static final int MAX_READINGS = 300;                // matches master blob limit
-    private static final int REQUEST_INTERVAL_SECONDS = 900;    // the master limits how often it will answer
+    private static final int REQUEST_INTERVAL_SECONDS = 600;    // the master limits how often it will answer
 
     // gap observed on the previous evaluation, for the is-it-shrinking check
     private static volatile String lastGapSignature = null;
     private static volatile long lastGapSignatureAt = 0;
 
-    // requests for the same unchanged gap before giving up on it
+    // requests for the same unchanged gap before resting it for a while
     private static final int MAX_ATTEMPTS_PER_GAP = 2;
     private static volatile String lastRequestedSignature = null;
     private static volatile int requestAttempts = 0;
 
-    // gaps the master will not fill, skipped when choosing which gap to ask about;
-    // persisted so a restart does not walk through declining them all again
-    private static final String DECLINED_STORE = "follower-backfill-declined";
+    // Gaps whose requests went unanswered rest here before being asked about again: the
+    // master may merely have been off, updating or rate limited at the time, which is
+    // indistinguishable from not being there at all, so nothing permanent is concluded.
+    private static final long UNANSWERED_REST_MS = HOUR_IN_MS;
+    private static final Map<String, Long> resting = new HashMap<>();
+
+    // Gaps the master has said it cannot fill, skipped when choosing which gap to ask
+    // about; persisted so a restart does not walk through declining them all again. Only
+    // an explicit cannot-fill answer lands here - it proves the master was reachable.
+    private static final String DECLINED_STORE = "follower-backfill-declined-bfe";
     private static final int MAX_DECLINED = 20;
     private static final Set<String> declined = new LinkedHashSet<>();
     private static volatile boolean declinedLoaded = false;
@@ -101,8 +110,16 @@ public class FollowerBackfill {
             if (newer - older > FollowerCadence.gapMs()) {
                 final String signature = signature(older, newer);
                 synchronized (declined) {
-                    if (!declined.contains(signature)) return signature;
+                    if (declined.contains(signature)) continue;
                 }
+                synchronized (resting) {
+                    final Long restedAt = resting.get(signature);
+                    if (restedAt != null) {
+                        if (JoH.msSince(restedAt) < UNANSWERED_REST_MS) continue;
+                        resting.remove(signature); // rested long enough - eligible again
+                    }
+                }
+                return signature;
             }
         }
         return null;
@@ -162,7 +179,12 @@ public class FollowerBackfill {
             if (gap != null) {
                 if (gap.equals(lastRequestedSignature)) {
                     if (++requestAttempts >= MAX_ATTEMPTS_PER_GAP) {
-                        decline(gap, "unanswered after " + MAX_ATTEMPTS_PER_GAP + " requests");
+                        synchronized (resting) {
+                            resting.put(gap, JoH.tsl());
+                        }
+                        UserError.Log.uel(TAG, "Resting gap " + describe(gap) + " for a while: unanswered after " + MAX_ATTEMPTS_PER_GAP + " requests");
+                        lastRequestedSignature = null;
+                        requestAttempts = 0;
                     }
                 } else {
                     lastRequestedSignature = gap;
