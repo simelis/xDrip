@@ -124,8 +124,10 @@ public class FollowerFault {
             this.linkAgeMs = linkAgeMs;
             this.statusAgeMs = statusAgeMs;
             this.stateAgeMs = stateAgeMs;
-            this.remoteStatus = remoteStatus;
-            this.collectorState = collectorState;
+            // collector statuses arrive space padded from their colour span, which both
+            // breaks prefix matching and shows as double spaces once embedded in a message
+            this.remoteStatus = remoteStatus.trim();
+            this.collectorState = collectorState.trim();
         }
     }
 
@@ -176,8 +178,8 @@ public class FollowerFault {
     public static boolean searchStatusObsolete() {
         if (BgReading.getTimeSinceLastReading() >= FollowerCadence.staleMs()) return false;
         return NanoStatus.STATE_SENSOR_LINK.equals(
-                NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString())
-                || NanoStatus.getRemote("").toString().startsWith(SEARCHING_FOR_PREFIX);
+                NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString().trim())
+                || NanoStatus.getRemote("").toString().trim().startsWith(SEARCHING_FOR_PREFIX);
     }
 
     // Collector state token from a master which sends one, null otherwise. Trusted on the

@@ -130,6 +130,16 @@ public class FollowerFaultTest {
     }
 
     @Test
+    public void paddedStatusTextStillMatches() {
+        // statuses arrive wrapped in the spaces their colour span adds, and a master
+        // without the state token is classified purely from this text
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, -1, " " + SEARCHING + " ", NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_MASTER_LINK);
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, -1, " Starting Sensor ", NO_TOKEN)))
+                .isEqualTo(Lane.SENSOR_FAULT);
+    }
+
+    @Test
     public void freshRecoveryEarnsASettlingWindow() {
         // ok token flipped moments ago: the master has not had time to deliver a reading
         assertThat(FollowerFault.laneFor(signals(10, true, 0, 1, 1, NO_STATUS, NanoStatus.STATE_OK)))
