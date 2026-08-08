@@ -2209,7 +2209,7 @@ public class Ob1G5CollectionService extends G5BaseService {
                         return Span.colorSpan(lastSensorState.getExtendedText(), lastSensorState.transitional() ? NOTICE.color() : lastSensorState.sensorFailed() ? CRITICAL.color() : BAD.color());
                     }
                 } else {
-                    if ((transmitterMAC == null || transmitterMAC.isEmpty()) && transmitterID != null) {
+                    if (searchWorthReporting()) {
                         return Span.colorSpan("Searching for " + transmitterID, NOTICE.color()); // TODO i18n + color?
                     }
                     return Span.colorSpan("", NORMAL.color()); // non native blank
@@ -2236,10 +2236,19 @@ public class Ob1G5CollectionService extends G5BaseService {
         if (lastSensorState != CalibrationState.Ok) {
             return new SpannableString(NanoStatus.STATE_SENSOR_PROBLEM);
         }
-        if ((transmitterMAC == null || transmitterMAC.isEmpty()) && transmitterID != null) {
+        if (searchWorthReporting()) {
             return new SpannableString(NanoStatus.STATE_SENSOR_LINK);
         }
         return new SpannableString(NanoStatus.STATE_OK);
+    }
+
+    // An empty transmitter MAC with a current reading just means no connection at this
+    // moment - routine after an app restart or while re-scanning a rotated address - and
+    // the transmitter is due back on schedule. A search is worth reporting only once
+    // readings are overdue, the same rule followers apply to a received search status.
+    private static boolean searchWorthReporting() {
+        return (transmitterMAC == null || transmitterMAC.isEmpty()) && transmitterID != null
+                && BgReading.getTimeSinceLastReading() > Home.stale_data_millis();
     }
 
     private static final String PREF_PURDAH = "ob1g5-purdah-time";
