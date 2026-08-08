@@ -89,13 +89,23 @@ public class FollowerDiag {
         }
     }
 
-    // A multi-reading backfill blob arrived from the master. Reports how big it was so we
-    // can judge whether the master's fixed 24h window is worth shortening. Size is the
-    // decrypted/plaintext length (smaller compressed on the wire).
+    // Was the most recent request able to name a gap range? Recorded so the reply can be
+    // reported in context rather than assuming what the master sends.
+    private static volatile boolean lastRequestRanged = false;
+
+    public static void onBackfillRequestPayload(final String payload) {
+        if (!ENABLED) return;
+        lastRequestRanged = payload != null && payload.contains("^");
+    }
+
+    // A multi-reading backfill blob arrived from the master. Size is the decrypted
+    // plaintext length (smaller compressed on the wire).
     public static void onBackfillReceived(final int readings, final long plaintextBytes) {
         if (!ENABLED) return;
         mark("backfill-received", readings + " readings, ~" + (plaintextBytes / 1024) + " KiB plaintext"
-                + " (master always sends a fixed 24h window regardless of gap size)");
+                + (lastRequestRanged
+                    ? " (asked for a gap range: a master on this build answers from the gap onwards, an older one sends its whole 24h window)"
+                    : " (asked from a single timestamp: the master sends its whole 24h window)"));
     }
 
     // Readings arrived: close any open gap and report duration + the overhead spent on it.

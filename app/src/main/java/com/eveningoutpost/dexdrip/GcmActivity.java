@@ -561,8 +561,9 @@ public class GcmActivity extends FauxActivity {
         if (token != null) {
             if ((JoH.tsl() - last_sync_request) > (60 * 1000 * (5 + bg_sync_backoff))) {
                 last_sync_request = JoH.tsl();
-                // reports from before any interior gap so the master's 24h blob can fill it
+                // reports from before any interior gap, as a range when one is known
                 final String reportPayload = FollowerBackfill.requestPayload();
+                com.eveningoutpost.dexdrip.utilitymodels.FollowerDiag.onBackfillRequestPayload(reportPayload);
                 boolean sent = false;
                 if (JoH.pratelimit("gcm-bfr", 299)) {
                     GcmActivity.sendMessage("bfr", reportPayload);
