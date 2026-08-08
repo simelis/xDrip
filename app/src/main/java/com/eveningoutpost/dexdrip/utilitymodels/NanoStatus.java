@@ -115,8 +115,10 @@ public class NanoStatus {
 
     private void updateWatch() {
         final SpannableString result = nanoStatusColor(parameter);
-        color_watch.set(result != null ? result : empty);
-        watch.set(result != null ? result.toString() : "");
+        // a healthy collector can report whitespace only, which must not occupy a line
+        final boolean visible = result != null && result.toString().trim().length() > 0;
+        color_watch.set(visible ? result : empty);
+        watch.set(visible ? result.toString() : "");
     }
 
 
