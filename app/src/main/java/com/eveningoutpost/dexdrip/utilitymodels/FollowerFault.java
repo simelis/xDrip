@@ -136,7 +136,14 @@ public class FollowerFault {
         // The master only resends its status when the text changes, so age alone does not
         // make it stale: trust it while the sync channel is alive, and for a fixed window
         // once it is not.
-        if (s.statusAgeMs > -1 && (s.statusAgeMs < FRESH_STATUS_MS || linkAlive) && s.remoteStatus.length() > 0) {
+        // Readings received after the status was reported disprove a sensor side cause:
+        // the sensor has delivered glucose since, whatever it was reporting then. Without
+        // this an unchanged status keeps being believed for as long as the channel lives,
+        // and a recovery update which never arrived is never contradicted.
+        final boolean dataOutlivesStatus = s.statusAgeMs > -1 && s.dataAgeMs < s.statusAgeMs;
+
+        if (!dataOutlivesStatus
+                && s.statusAgeMs > -1 && (s.statusAgeMs < FRESH_STATUS_MS || linkAlive) && s.remoteStatus.length() > 0) {
             // classify from the state token when the master sends one, else match the text
             final String state = freshCollectorState(s, linkAlive);
             if (NanoStatus.STATE_SENSOR_PROBLEM.equals(state)) {
@@ -169,13 +176,33 @@ public class FollowerFault {
                 && s.statusAgeMs > -1 && s.statusAgeMs < RECOVERY_GRACE_MS;
     }
 
-    // Current readings prove the master reached the sensor, so a stored status saying it
-    // cannot is an update which never arrived and should not be displayed.
-    public static boolean searchStatusObsolete() {
-        if (BgReading.getTimeSinceLastReading() >= FollowerCadence.staleMs()) return false;
+    // Is the stored master status contradicted by the readings we hold? A status saying
+    // the master cannot reach the sensor, or that the sensor is in a state which yields no
+    // glucose, cannot be true of a sensor which has delivered readings since it was
+    // reported - the recovery update simply never arrived. States which do still yield
+    // glucose, such as needing a calibration, remain worth showing alongside live data.
+    public static boolean statusObsolete() {
+        final long dataAge = BgReading.getTimeSinceLastReading();
+        if (dataAge >= FollowerCadence.staleMs()) return false;
+        final long statusAge = NanoStatus.getRemoteAgeMs("");
+        if (statusAge < 0 || dataAge >= statusAge) return false;
+        final String remote = NanoStatus.getRemote("").toString().trim();
+        if (remote.length() == 0) return false;
         return NanoStatus.STATE_SENSOR_LINK.equals(
                 NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString().trim())
-                || NanoStatus.getRemote("").toString().trim().startsWith(SEARCHING_FOR_PREFIX);
+                || remote.startsWith(SEARCHING_FOR_PREFIX)
+                || precludesReadings(remote);
+    }
+
+    // Does the reported sensor state mean no glucose can be produced? Text matched, as the
+    // state token does not distinguish a sensor which has stopped from one which is merely
+    // asking for a calibration. Unrecognised text is left alone rather than suppressed.
+    private static boolean precludesReadings(final String remote) {
+        for (final CalibrationState state : CalibrationState.values()) {
+            if (state == CalibrationState.Unknown) continue;
+            if (remote.contains(state.getText())) return !state.usableGlucose();
+        }
+        return false;
     }
 
     // Collector state token from a master which sends one, null otherwise. Change gated

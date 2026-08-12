@@ -326,7 +326,7 @@ public class DoNothingService extends Service {
             final FollowerFault.Verdict verdict = FollowerFault.classify();
             final SpannableString remoteStatus = verdict.lane != FollowerFault.Lane.NONE
                     ? Span.colorSpan(verdict.message, verdict.lane == FollowerFault.Lane.SENSOR_FAULT ? CRITICAL.color() : BAD.color())
-                    : FollowerFault.searchStatusObsolete() ? new SpannableString("") : visibleOrEmpty(NanoStatus.getRemote());
+                    : FollowerFault.statusObsolete() ? new SpannableString("") : visibleOrEmpty(NanoStatus.getRemote());
             if (last_bg == null) {
                 return Span.joinLines(remoteStatus, new SpannableString(gs(R.string.no_data_received_from_master_yet)));
             }
