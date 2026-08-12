@@ -2,7 +2,8 @@ package com.eveningoutpost.dexdrip.utilitymodels;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
-import android.net.NetworkInfo;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 
 import com.eveningoutpost.dexdrip.GcmListenerSvc;
 import com.eveningoutpost.dexdrip.Home;
@@ -29,6 +30,7 @@ public class FollowerFault {
     private static final long FRESH_LINK_MS = MINUTE_IN_MS * 20;   // sync channel considered alive
     private static final long FRESH_STATUS_MS = MINUTE_IN_MS * 25; // remote status considered current
     private static final long RECOVERY_GRACE_MS = MINUTE_IN_MS * 3; // reading expected within this after recovery
+    private static final long OFFLINE_CONFIRM_MS = MINUTE_IN_MS * 5; // no network for longer than a power saving lull
 
     public enum Lane {
         NONE,
@@ -207,11 +209,29 @@ public class FollowerFault {
         return false;
     }
 
+    // Power saving can hide the network from a background app for a while, so being told
+    // there is none is not on its own evidence that this phone is offline. Blame it only
+    // once it has looked that way for longer than such a lull lasts; until then the
+    // classification falls through to the link lanes, which are true either way.
+    private static volatile long offlineSince = 0;
+
     private static boolean anyNetworkConnected() {
+        if (networkAvailable()) {
+            offlineSince = 0;
+            return true;
+        }
+        if (offlineSince == 0) offlineSince = JoH.tsl();
+        return msSince(offlineSince) < OFFLINE_CONFIRM_MS;
+    }
+
+    private static boolean networkAvailable() {
         try {
             final ConnectivityManager cm = (ConnectivityManager) xdrip.getAppContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-            final NetworkInfo active = cm.getActiveNetworkInfo();
-            return active != null && active.isConnected();
+            if (cm == null) return true; // fail open - never misreport offline
+            final Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            final NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps == null || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
         } catch (Exception e) {
             return true; // fail open - never misreport offline
         }
