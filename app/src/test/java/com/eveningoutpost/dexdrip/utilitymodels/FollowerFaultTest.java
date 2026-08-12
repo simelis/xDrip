@@ -118,8 +118,9 @@ public class FollowerFaultTest {
 
     @Test
     public void unchangedStatusIsTrustedWhileTheLinkIsAlive() {
-        // hours old, but the live channel vouches a change would have reached us
-        assertThat(FollowerFault.laneFor(signals(30, true, 2, 120, -1, SEARCHING, NO_TOKEN)))
+        // hours old, but nothing has arrived since it was reported and the live channel
+        // vouches that a change would have reached us
+        assertThat(FollowerFault.laneFor(signals(180, true, 2, 120, -1, SEARCHING, NO_TOKEN)))
                 .isEqualTo(Lane.SENSOR_MASTER_LINK);
     }
 
@@ -127,6 +128,23 @@ public class FollowerFaultTest {
     public void staleStatusIsIgnoredOnceTheLinkIsDead() {
         assertThat(FollowerFault.laneFor(signals(45, true, 25, 40, -1, SEARCHING, NO_TOKEN)))
                 .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+    }
+
+    @Test
+    public void readingsNewerThanTheStatusDisproveIt() {
+        // reported hours ago, but we have been given readings since: the sensor recovered
+        // and the recovery update never reached us
+        assertThat(FollowerFault.laneFor(signals(10, true, 2, 300, 300, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)))
+                .isEqualTo(Lane.DATA_GAP);
+        assertThat(FollowerFault.laneFor(signals(10, true, 2, 300, -1, SEARCHING, NO_TOKEN)))
+                .isEqualTo(Lane.DATA_GAP);
+    }
+
+    @Test
+    public void statusNewerThanOurReadingsIsStillBelieved() {
+        // reported after our last reading: it explains why nothing has arrived since
+        assertThat(FollowerFault.laneFor(signals(30, true, 2, 5, 5, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)))
+                .isEqualTo(Lane.SENSOR_FAULT);
     }
 
     @Test
