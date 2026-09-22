@@ -142,19 +142,24 @@ public class FollowerFault {
         // and a recovery update which never arrived is never contradicted.
         final boolean dataOutlivesStatus = s.statusAgeMs > -1 && s.dataAgeMs < s.statusAgeMs;
 
-        if (!dataOutlivesStatus
-                && s.statusAgeMs > -1 && (s.statusAgeMs < FRESH_STATUS_MS || linkAlive) && s.remoteStatus.length() > 0) {
-            // classify from the state token when the master sends one, else match the text
-            final String state = freshCollectorState(s, linkAlive);
-            if (NanoStatus.STATE_SENSOR_PROBLEM.equals(state)) {
+        if (!dataOutlivesStatus && s.statusAgeMs > -1 && s.remoteStatus.length() > 0) {
+            if (s.statusAgeMs < FRESH_STATUS_MS || linkAlive) {
+                // classify from the state token when the master sends one, else match the text
+                final String state = freshCollectorState(s, linkAlive);
+                if (NanoStatus.STATE_SENSOR_PROBLEM.equals(state)) {
+                    return Lane.SENSOR_FAULT;
+                } else if (NanoStatus.STATE_SENSOR_LINK.equals(state)) {
+                    return Lane.SENSOR_MASTER_LINK;
+                } else if (NanoStatus.STATE_OK.equals(state)) {
+                    // sensor side is fine - fall through to the link lanes
+                } else {
+                    if (matchesSensorState(s.remoteStatus)) return Lane.SENSOR_FAULT;
+                    if (s.remoteStatus.startsWith(SEARCHING_FOR_PREFIX)) return Lane.SENSOR_MASTER_LINK;
+                }
+            } else if (reportsSensorFault(s)) {
+                // a faulty sensor gives the master little to send, so the channel going
+                // quiet after such a report is expected and does not supersede it
                 return Lane.SENSOR_FAULT;
-            } else if (NanoStatus.STATE_SENSOR_LINK.equals(state)) {
-                return Lane.SENSOR_MASTER_LINK;
-            } else if (NanoStatus.STATE_OK.equals(state)) {
-                // sensor side is fine - fall through to the link lanes
-            } else {
-                if (matchesSensorState(s.remoteStatus)) return Lane.SENSOR_FAULT;
-                if (s.remoteStatus.startsWith(SEARCHING_FOR_PREFIX)) return Lane.SENSOR_MASTER_LINK;
             }
         }
 
@@ -203,6 +208,14 @@ public class FollowerFault {
             if (remote.contains(state.getText())) return !state.usableGlucose();
         }
         return false;
+    }
+
+    // Sensor fault by the stored token regardless of its age, else by the text.
+    private static boolean reportsSensorFault(final Signals s) {
+        if (s.collectorState.length() > 0) {
+            return NanoStatus.STATE_SENSOR_PROBLEM.equals(s.collectorState);
+        }
+        return matchesSensorState(s.remoteStatus);
     }
 
     // Collector state token from a master which sends one, null otherwise. Change gated
