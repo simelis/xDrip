@@ -421,6 +421,12 @@ public class GcmActivity extends FauxActivity {
         }
     }
 
+    // Answer to a follower's sbr, limited by the request handler rather than the hourly
+    // broadcast limit, so every link probe gets its reply.
+    public static void replySensorBattery(final int battery) {
+        GcmActivity.sendMessage("sbu", Integer.toString(battery));
+    }
+
     public static void sendBridgeBattery(final int battery) {
         if (battery != last_bridge_battery) {
             if (JoH.pratelimit("gcm-bbu", 1800)) {

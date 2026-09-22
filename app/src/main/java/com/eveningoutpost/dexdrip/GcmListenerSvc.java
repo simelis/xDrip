@@ -426,9 +426,9 @@ public class GcmListenerSvc extends JamListenerSvc {
                             try {
                                 TransmitterData td = TransmitterData.last();
                                 if ((td != null) && (td.sensor_battery_level != 0)) {
-                                    GcmActivity.sendSensorBattery(td.sensor_battery_level);
+                                    GcmActivity.replySensorBattery(td.sensor_battery_level);
                                 } else {
-                                    GcmActivity.sendSensorBattery(Sensor.currentSensor().latest_battery_level);
+                                    GcmActivity.replySensorBattery(Sensor.currentSensor().latest_battery_level);
                                 }
                             } catch (NullPointerException e) {
                                 Log.e(TAG, "Cannot send sensor battery as sensor is null");
