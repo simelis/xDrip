@@ -147,6 +147,23 @@ public class FollowerFaultTest {
     }
 
     @Test
+    public void currentReadingsHideASearchWhicheverArrivedFirst() {
+        // search reported a minute after the newest reading was stamped: still contradicted
+        assertThat(FollowerFault.statusObsolete(2 * MINUTE, STALE_AFTER, MINUTE, SEARCHING, NO_TOKEN)).isTrue();
+        assertThat(FollowerFault.statusObsolete(2 * MINUTE, STALE_AFTER, MINUTE, "Some other status", NanoStatus.STATE_SENSOR_LINK)).isTrue();
+        // without current readings the search may well be true
+        assertThat(FollowerFault.statusObsolete(10 * MINUTE, STALE_AFTER, MINUTE, SEARCHING, NO_TOKEN)).isFalse();
+    }
+
+    @Test
+    public void sensorStatesNeedReadingsNewerThanTheReport() {
+        assertThat(FollowerFault.statusObsolete(2 * MINUTE, STALE_AFTER, 30 * MINUTE, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)).isTrue();
+        assertThat(FollowerFault.statusObsolete(2 * MINUTE, STALE_AFTER, MINUTE, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)).isFalse();
+        // states which still yield glucose stay visible
+        assertThat(FollowerFault.statusObsolete(2 * MINUTE, STALE_AFTER, 30 * MINUTE, "Needs Calibration", NanoStatus.STATE_SENSOR_PROBLEM)).isFalse();
+    }
+
+    @Test
     public void readingsNewerThanTheStatusDisproveIt() {
         // reported hours ago, but we have been given readings since: the sensor recovered
         // and the recovery update never reached us

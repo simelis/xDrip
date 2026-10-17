@@ -187,16 +187,22 @@ public class FollowerFault {
     // reported - the recovery update simply never arrived. States which do still yield
     // glucose, such as needing a calibration, remain worth showing alongside live data.
     public static boolean statusObsolete() {
-        final long dataAge = BgReading.getTimeSinceLastReading();
-        if (dataAge >= FollowerCadence.staleMs()) return false;
-        final long statusAge = NanoStatus.getRemoteAgeMs("");
-        if (statusAge < 0 || dataAge >= statusAge) return false;
-        final String remote = NanoStatus.getRemote("").toString().trim();
+        return statusObsolete(BgReading.getTimeSinceLastReading(), FollowerCadence.staleMs(),
+                NanoStatus.getRemoteAgeMs(""),
+                NanoStatus.getRemote("").toString(),
+                NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString());
+    }
+
+    static boolean statusObsolete(final long dataAgeMs, final long staleAfterMs, final long statusAgeMs,
+                                  final String remoteStatus, final String collectorState) {
+        if (dataAgeMs >= staleAfterMs) return false;
+        final String remote = remoteStatus.trim();
         if (remote.length() == 0) return false;
-        return NanoStatus.STATE_SENSOR_LINK.equals(
-                NanoStatus.getRemote(NanoStatus.COLLECTOR_STATE_PREFIX).toString().trim())
-                || remote.startsWith(SEARCHING_FOR_PREFIX)
-                || precludesReadings(remote);
+        // A search is reported only once the master's own readings are overdue, so any
+        // current reading contradicts it, even one stamped before the search arrived.
+        if (NanoStatus.STATE_SENSOR_LINK.equals(collectorState.trim())
+                || remote.startsWith(SEARCHING_FOR_PREFIX)) return true;
+        return statusAgeMs > -1 && dataAgeMs < statusAgeMs && precludesReadings(remote);
     }
 
     // Does the reported sensor state mean no glucose can be produced? Text matched, as the
