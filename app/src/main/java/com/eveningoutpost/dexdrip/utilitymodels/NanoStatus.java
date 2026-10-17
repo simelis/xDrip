@@ -235,6 +235,12 @@ public class NanoStatus {
                         Inevitable.task("update-follower-to-nanostatus" + prefix, 500, () -> {
                             if (GcmActivity.sendNanoStatusUpdate(prefix, serialized)) {
                                 PersistentStore.setString(LAST_COLLECTOR_STATUS_STORE + prefix, serialized);
+                            } else {
+                                // held back by the send rate limit: retry once it has passed
+                                // rather than leave followers with the old status until the
+                                // next cycle, which can be a whole reading interval away
+                                Inevitable.task("retry-follower-nanostatus" + prefix, 31_000,
+                                        () -> keepFollowerUpdated(prefix, 0));
                             }
                         });
                     }
