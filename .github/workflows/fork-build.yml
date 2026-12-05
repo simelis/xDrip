@@ -1,0 +1,121 @@
+name: Fork build
+
+# Builds a signed prodRelease APK of any branch and uploads it to Google Drive,
+# into a folder named "xDrip" (created at the Drive root on first run; it can be moved).
+# Run: Actions > Fork build > Run workflow, or
+#   gh workflow run fork-build.yml -R simelis/xDrip -f branch=<branch>
+#
+# Secrets:
+#   KEYSTORE_BASE64    the .jks file, base64
+#   KEYSTORE_PASSWORD  store password (also used as the key password)
+#   GDRIVE_OAUTH2      base64("client_id|refresh_token"), same format as AndroidAPS CI
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to build
+        required: true
+        default: follower-diagnostics
+
+env:
+  DRIVE_FOLDER: xDrip
+  KEY_ALIAS: xdrip
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          GDRIVE_OAUTH2: ${{ secrets.GDRIVE_OAUTH2 }}
+        run: |
+          missing=0
+          for s in KEYSTORE_BASE64 KEYSTORE_PASSWORD GDRIVE_OAUTH2; do
+            if [ -z "${!s}" ]; then echo "::error::Secret $s is not set"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Get Google Drive access token
+        env:
+          GDRIVE_OAUTH2: ${{ secrets.GDRIVE_OAUTH2 }}
+        run: |
+          decoded=$(printf '%s' "$GDRIVE_OAUTH2" | base64 -d)
+          client_id=$(printf '%s' "$decoded" | cut -d'|' -f1)
+          refresh_token=$(printf '%s' "$decoded" | cut -d'|' -f2)
+          echo "::add-mask::$client_id"
+          echo "::add-mask::$refresh_token"
+          response=$(curl -s -X POST https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$client_id" \
+            --data-urlencode "refresh_token=$refresh_token" \
+            -d grant_type=refresh_token)
+          token=$(echo "$response" | jq -r .access_token)
+          if [ -z "$token" ] || [ "$token" = "null" ]; then
+            echo "::error::Could not get a Google Drive access token: $(echo "$response" | jq -r '.error_description // .error')"
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          echo "ACCESS_TOKEN=$token" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleProdRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+
+      - name: Name APK by commit
+        run: |
+          name="xdrip-$(git rev-parse --short HEAD)-$(date -u +%Y.%m.%d).apk"
+          mv app/build/outputs/apk/prod/release/*.apk "$name"
+          echo "APK_NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Upload APK to Google Drive
+        run: |
+          set -e
+          api=https://www.googleapis.com/drive/v3/files
+          auth="Authorization: Bearer $ACCESS_TOKEN"
+
+          q="name='$DRIVE_FOLDER' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+          folder=$(curl -s -G -H "$auth" "$api" --data-urlencode "q=$q" | jq -r '.files[0].id')
+          if [ -z "$folder" ] || [ "$folder" = "null" ]; then
+            folder=$(curl -s -X POST -H "$auth" -H "Content-Type: application/json" \
+              -d "{\"name\":\"$DRIVE_FOLDER\",\"mimeType\":\"application/vnd.google-apps.folder\"}" \
+              "$api" | jq -r '.id')
+            echo "Created Drive folder $DRIVE_FOLDER"
+          fi
+
+          q="name='$APK_NAME' and '$folder' in parents and trashed=false"
+          existing=$(curl -s -G -H "$auth" "$api" --data-urlencode "q=$q" | jq -r '.files[0].id')
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            curl -s -X DELETE -H "$auth" "$api/$existing"
+          fi
+
+          code=$(curl -s -o /tmp/upload.json -w "%{http_code}" -X POST -H "$auth" \
+            -F "metadata={\"name\":\"$APK_NAME\",\"parents\":[\"$folder\"]};type=application/json;charset=UTF-8" \
+            -F "file=@$APK_NAME;type=application/vnd.android.package-archive" \
+            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+          if [ "$code" != "200" ] && [ "$code" != "201" ]; then
+            echo "::error::Upload failed with HTTP $code"; cat /tmp/upload.json; exit 1
+          fi
+          echo "Uploaded $APK_NAME to Google Drive folder $DRIVE_FOLDER" >> "$GITHUB_STEP_SUMMARY"
