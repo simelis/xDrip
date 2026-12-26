@@ -178,14 +178,16 @@ public class FollowerBackfill {
         if (reason != null && JoH.pratelimit("follower-gap-backfill", REQUEST_INTERVAL_SECONDS)) {
             if (gap != null) {
                 if (gap.equals(lastRequestedSignature)) {
-                    if (++requestAttempts >= MAX_ATTEMPTS_PER_GAP) {
+                    if (requestAttempts >= MAX_ATTEMPTS_PER_GAP) {
                         synchronized (resting) {
                             resting.put(gap, JoH.tsl());
                         }
                         UserError.Log.uel(TAG, "Resting gap " + describe(gap) + " for a while: unanswered after " + MAX_ATTEMPTS_PER_GAP + " requests");
                         lastRequestedSignature = null;
                         requestAttempts = 0;
+                        return false;
                     }
+                    requestAttempts++;
                 } else {
                     lastRequestedSignature = gap;
                     requestAttempts = 1;
