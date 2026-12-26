@@ -65,8 +65,8 @@ public class SettingsScreenTest extends RobolectricTestWithConfig {
     private static final String SPEECH_SPEED = "speech_speed";
     private static final String ALERT_SOUND = "other_alerts_sound";
     /** Hidden {@code RingtoneManager.EXTRA_RINGTONE_AUDIO_ATTRIBUTES_FLAGS}. */
-    private static final String API_ENABLE = "cloud_storage_api_enable";
     private static final String API_DOWNLOAD = "cloud_storage_api_download_enable";
+    private static final String METER_AUTO_CALIBRATION = "bluetooth_meter_for_calibrations_auto";
     /** Matches the hidden test-mode serial number and settings that are still on the screen. */
     private static final String SEARCH_QUERY = "serial number";
     private static final String NIGHT_START = "miband_nightmode_start";
@@ -221,7 +221,7 @@ public class SettingsScreenTest extends RobolectricTestWithConfig {
 
     /**
      * While a sub-screen is shown, the settings of every other screen stay in the live tree, and a switch on one
-     * screen still enables a setting on another: the cloud upload switch enables treatment download one level deeper.
+     * screen still enables a setting on another: the treatment download switch enables a calibration setting one level up.
      */
     @Test
     public void subScreenKeepsWholeTreeLive() {
@@ -230,11 +230,11 @@ public class SettingsScreenTest extends RobolectricTestWithConfig {
 
         // :: Act
         final boolean otherScreenLive = driver.exists(ALERT_SOUND) && driver.exists(API_DOWNLOAD);
-        driver.showScreenOf(API_ENABLE);
-        driver.setChecked(API_ENABLE, false);
-        final boolean enabledWhenOff = driver.isEnabled(API_DOWNLOAD);
-        driver.setChecked(API_ENABLE, true);
-        final boolean enabledWhenOn = driver.isEnabled(API_DOWNLOAD);
+        driver.showScreenOf(API_DOWNLOAD);
+        driver.setChecked(API_DOWNLOAD, false);
+        final boolean enabledWhenOff = driver.isEnabled(METER_AUTO_CALIBRATION);
+        driver.setChecked(API_DOWNLOAD, true);
+        final boolean enabledWhenOn = driver.isEnabled(METER_AUTO_CALIBRATION);
 
         // :: Verify
         assertThat(otherScreenLive).isTrue();
