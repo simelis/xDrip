@@ -29,6 +29,7 @@ public class FollowerFault {
     // staleness is derived from the observed reading cadence, see FollowerCadence
     private static final long FRESH_LINK_MS = MINUTE_IN_MS * 20;   // sync channel considered alive
     private static final long FRESH_STATUS_MS = MINUTE_IN_MS * 25; // remote status considered current
+    private static final long QUIET_FAULT_MS = MINUTE_IN_MS * 60;  // sensor fault explains a quiet channel for this long
     private static final long RECOVERY_GRACE_MS = MINUTE_IN_MS * 3; // reading expected within this after recovery
     private static final long OFFLINE_CONFIRM_MS = MINUTE_IN_MS * 5; // no network for longer than a power saving lull
 
@@ -156,9 +157,9 @@ public class FollowerFault {
                     if (matchesSensorState(s.remoteStatus)) return Lane.SENSOR_FAULT;
                     if (s.remoteStatus.startsWith(SEARCHING_FOR_PREFIX)) return Lane.SENSOR_MASTER_LINK;
                 }
-            } else if (reportsSensorFault(s)) {
-                // a faulty sensor gives the master little to send, so the channel going
-                // quiet after such a report is expected and does not supersede it
+            } else if (masterQuietMs(s) < QUIET_FAULT_MS && reportsSensorFault(s)) {
+                // a faulty sensor gives the master little to send, so a quiet channel is
+                // expected for a while, but a reachable master still answers link probes
                 return Lane.SENSOR_FAULT;
             }
         }
@@ -214,6 +215,12 @@ public class FollowerFault {
             if (remote.contains(state.getText())) return !state.usableGlucose();
         }
         return false;
+    }
+
+    // How long the master has been silent, counted from its status when nothing has been
+    // heard since this app started.
+    private static long masterQuietMs(final Signals s) {
+        return s.linkAgeMs > -1 ? s.linkAgeMs : s.statusAgeMs;
     }
 
     // Sensor fault by the stored token regardless of its age, else by the text.

@@ -13,7 +13,7 @@ import org.junit.Test;
  * Ages are given in minutes; -1 means never seen. The trust windows under test:
  * the sync link counts as alive under 20 minutes, and a stored status is trusted
  * while the link is alive, or for 25 minutes once it is not - except a sensor fault,
- * which holds until readings newer than it arrive.
+ * which holds until readings newer than it arrive or the master has been silent an hour.
  */
 public class FollowerFaultTest {
 
@@ -136,13 +136,26 @@ public class FollowerFaultTest {
         // reported after our last reading, then the master fell silent for lack of data
         assertThat(FollowerFault.laneFor(signals(34, true, 28, 28, 28, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)))
                 .isEqualTo(Lane.SENSOR_FAULT);
-        assertThat(FollowerFault.laneFor(signals(180, true, 150, 170, -1, "Sensor Errors", NO_TOKEN)))
+        assertThat(FollowerFault.laneFor(signals(180, true, 59, 170, -1, "Sensor Errors", NO_TOKEN)))
                 .isEqualTo(Lane.SENSOR_FAULT);
         // a stored token vouching for the sensor side is not overridden by the text
         assertThat(FollowerFault.laneFor(signals(45, true, 25, 40, 40, "Sensor Errors", NanoStatus.STATE_OK)))
                 .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
         // readings since the report still disprove it
         assertThat(FollowerFault.laneFor(signals(20, true, 25, 40, 40, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+    }
+
+    @Test
+    public void sensorFaultDoesNotHideAMasterSilentForAnHour() {
+        assertThat(FollowerFault.laneFor(signals(180, true, 60, 170, 170, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+        assertThat(FollowerFault.laneFor(signals(180, true, 150, 170, -1, "Sensor Errors", NO_TOKEN)))
+                .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
+        // nothing heard since this app started: judged by the age of the report
+        assertThat(FollowerFault.laneFor(signals(50, true, -1, 40, 40, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)))
+                .isEqualTo(Lane.SENSOR_FAULT);
+        assertThat(FollowerFault.laneFor(signals(180, true, -1, 170, 170, "Sensor Errors", NanoStatus.STATE_SENSOR_PROBLEM)))
                 .isEqualTo(Lane.MASTER_FOLLOWER_LINK);
     }
 
